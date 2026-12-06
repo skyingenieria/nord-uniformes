@@ -1,6 +1,6 @@
 // POST /api/mail/send-order-notification
 // Envía email a norduniformes@gmail.com notificando nuevo pedido
-// Body: { idPedido, codigoCliente, nombre, apellido, email, items, subtotal, descuento, total, pago, envio }
+// Body: { idPedido, codigoCliente, nombre, apellido, email, items, subtotal, descuento, total, pago, envio, direccion }
 // También lo reusa el modal "Avisame cuando haya stock" de wellspring.html
 // (pago:"avisame") -- no hay función nueva para eso por el límite de 12
 // funciones de Vercel Hobby (ver CLAUDE.md), así que nombre/email de
@@ -20,7 +20,7 @@ module.exports = async (req, res) => {
   if (req.method !== "POST") return res.status(405).json({ error: "Método no permitido" });
 
   try {
-    const { idPedido, codigoCliente, nombre, apellido, email, telefono, pago, envio } = req.body;
+    const { idPedido, codigoCliente, nombre, apellido, email, telefono, pago, envio, direccion } = req.body;
     const items = Array.isArray(req.body.items) ? req.body.items : [];
     const subtotal = Number(req.body.subtotal) || 0;
     const descuento = Number(req.body.descuento) || 0;
@@ -65,6 +65,7 @@ module.exports = async (req, res) => {
       ${telHtml}
       <p><strong>Forma de Pago:</strong> ${esc(pago)}</p>
       <p><strong>Envío:</strong> ${esc(envio)}</p>
+      ${direccion ? `<p><strong>Dirección de entrega:</strong> ${esc(direccion)}</p>` : ""}
 
       <h3>Detalle de Prendas:</h3>
       <table style="border-collapse:collapse;width:100%">

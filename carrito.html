@@ -135,6 +135,11 @@
 
     .ahorro-row{color:#2e7d52;font-weight:700;background:#eaf6ef;padding:9px 11px;border-radius:8px;margin:4px 0}
 
+    .envio-legend{font-size:12.5px;color:var(--azul-600);margin:12px 0 10px;line-height:1.5}
+    .envio-legend.gratis{color:#2e7d52;font-weight:600}
+    .envio-info{font-size:12.5px;color:var(--azul-400);line-height:1.6;margin-top:12px}
+    .envio-info a{color:var(--azul-900);font-weight:700}
+
     @media(max-width:900px){
       .checkout-grid{grid-template-columns:1fr}
       .summary-panel{position:static}
@@ -200,6 +205,10 @@ const SB_URL = "https://piaagjddrrcbijienvll.supabase.co";
 const SB_ANON_KEY = "sb_publishable_yd1wUT0mgOFUcqzbJl_9Cw_WZ8AX6Vp";
 const PROMO_NOMBRE = "Chomba Blanca";
 const PROMO_PCT = 30;
+// Umbral de envío sin cargo -- mismo valor que el banner de wellspring.html
+// y la vieja leyenda del accordion de este archivo (no hay un lugar común
+// donde vivan los dos, así que queda duplicado a propósito).
+const ENVIO_GRATIS_DESDE = 130000;
 let _sbClient = null;
 function waitForSupabaseLib() {
   return new Promise(resolve => {
@@ -347,6 +356,10 @@ function getMetodoPago() {
   const r = document.querySelector('input[name="metodo-pago"]:checked');
   return r ? r.value : "transferencia";
 }
+function getMetodoEnvio() {
+  const r = document.querySelector('input[name="metodo-envio"]:checked');
+  return r ? r.value : "retiro";
+}
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 function setFieldError(id, msg) {
@@ -380,6 +393,13 @@ function validate() {
   if (tel && tel.value.trim() && tel.value.replace(/\D/g, "").length < 8) {
     setFieldError("inp-tel", "Ingresá un teléfono válido (mínimo 8 números)");
     ok = false; firstErrorId = firstErrorId || "inp-tel";
+  }
+  if (getMetodoEnvio() === "domicilio") {
+    const dir = document.getElementById("inp-direccion");
+    if (dir && !dir.value.trim()) {
+      setFieldError("inp-direccion", "Campo obligatorio");
+      ok = false; firstErrorId = firstErrorId || "inp-direccion";
+    } else if (dir) clearFieldError("inp-direccion");
   }
   if (!ok) { document.getElementById(firstErrorId)?.scrollIntoView({behavior:"smooth",block:"center"}); }
   return ok;
@@ -419,6 +439,18 @@ function onMetodoPagoChange() {
   document.getElementById("nave-loading")?.classList.remove("visible");
 }
 
+// El método de entrega no cambia ningún precio (a diferencia del de pago),
+// así que acá sólo hace falta mostrar/ocultar el bloque de dirección y de
+// info de retiro -- nada de recalcular ítems/resumen.
+function onMetodoEnvioChange() {
+  const metodoEnvio = getMetodoEnvio();
+  const direccionBlock = document.getElementById("direccion-block");
+  const retiroBlock = document.getElementById("retiro-block");
+  if (direccionBlock) direccionBlock.style.display = metodoEnvio === "domicilio" ? "" : "none";
+  if (retiroBlock) retiroBlock.style.display = metodoEnvio === "retiro" ? "" : "none";
+  if (metodoEnvio === "retiro") clearFieldError("inp-direccion");
+}
+
 function render() {
   const cart = getCart();
   const grid = document.getElementById("checkout-grid");
@@ -429,8 +461,10 @@ function render() {
   }
 
   const metodo = getMetodoPago();
+  const metodoEnvio = getMetodoEnvio();
   const flags = chombaDiscountFlags(cart);
-  const { totalEfectivo, ahorro } = computeTotals(cart, metodo, flags);
+  const { totalLista, totalEfectivo, ahorro } = computeTotals(cart, metodo, flags);
+  const envioGratis = totalLista >= ENVIO_GRATIS_DESDE;
   const totalItems  = cart.reduce((s, i) => s + i.qty, 0);
   const showPromoCard = cartHasQualifyingItem(cart) && _chombaTalles && _chombaTalles.length;
   const alreadyHasChomba = cartHasPromoItem(cart);
@@ -486,6 +520,42 @@ function render() {
       </div>
 
       <div class="section-block">
+        <p class="section-block-title">Entrega</p>
+        <div class="pago-options">
+          <label class="pago-option${metodoEnvio==='retiro'?' selected':''}" onclick="this.classList.add('selected');this.parentElement.querySelectorAll('.pago-option').forEach(o=>o!==this&&o.classList.remove('selected'));onMetodoEnvioChange()">
+            <input type="radio" name="metodo-envio" value="retiro" ${metodoEnvio==='retiro'?'checked':''}>
+            <div class="pago-option-label">
+              <div class="pago-option-title">📍 Retiro por Barrio Habitat</div>
+              <div class="pago-option-desc">Carlos Calvo 590, La Lonja. Coordinamos el horario por WhatsApp.</div>
+            </div>
+          </label>
+          <label class="pago-option${metodoEnvio==='domicilio'?' selected':''}" onclick="this.classList.add('selected');this.parentElement.querySelectorAll('.pago-option').forEach(o=>o!==this&&o.classList.remove('selected'));onMetodoEnvioChange()">
+            <input type="radio" name="metodo-envio" value="domicilio" ${metodoEnvio==='domicilio'?'checked':''}>
+            <div class="pago-option-label">
+              <div class="pago-option-title">🛵 Envío a domicilio</div>
+              <div class="pago-option-desc">${envioGratis ? '<strong style="color:#2e7d52">Sin cargo</strong> en este pedido.' : 'Coordinamos el costo por WhatsApp.'}</div>
+            </div>
+          </label>
+        </div>
+        <div id="retiro-block" class="envio-info" style="${metodoEnvio==='retiro'?'':'display:none'}">
+          Carlos Calvo 590, Barrio Habitat Residencias, La Lonja, Gran Buenos Aires. Horario a coordinar por WhatsApp.
+          <a href="https://maps.app.goo.gl/x2ec2a3AeP1LGCzJ7" target="_blank">Ver en Google Maps →</a>
+        </div>
+        <div id="direccion-block" style="${metodoEnvio==='domicilio'?'':'display:none'}">
+          <p class="envio-legend${envioGratis?' gratis':''}">${envioGratis
+            ? '🎉 ¡Tu pedido califica para envío sin cargo! Dejanos tus datos para coordinar la entrega.'
+            : 'Dejanos tu dirección para que te confirmemos el costo de entrega.'}</p>
+          <div class="form-row full">
+            <div class="form-group">
+              <label for="inp-direccion">Dirección de entrega<span class="req">*</span></label>
+              <input id="inp-direccion" type="text" placeholder="Calle, número, localidad" oninput="clearFieldError('inp-direccion')">
+              <span class="field-hint" id="hint-inp-direccion"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-block">
         <p class="section-block-title">Forma de pago</p>
         <div class="pago-options">
           <label class="pago-option${metodo==='transferencia'?' selected':''}" onclick="this.classList.add('selected');this.parentElement.querySelectorAll('.pago-option').forEach(o=>o!==this&&o.classList.remove('selected'));onMetodoPagoChange()">
@@ -525,28 +595,6 @@ function render() {
       <div class="accordion">
         <div class="accordion-item">
           <button class="accordion-btn" onclick="toggleAccordion(this)">
-            📍 Punto de retiro
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-          </button>
-          <div class="accordion-body">
-            <p>Carlos Calvo 590, Barrio Habitat Residencias, La Lonja, Gran Buenos Aires.</p>
-            <p>Horario a coordinar por WhatsApp.</p>
-            <p><a href="https://maps.app.goo.gl/x2ec2a3AeP1LGCzJ7" target="_blank" class="retiro-link">Ver en Google Maps →</a></p>
-          </div>
-        </div>
-        <div class="accordion-item">
-          <button class="accordion-btn" onclick="toggleAccordion(this)">
-            🛵 Envío a domicilio
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-          </button>
-          <div class="accordion-body">
-            <p><strong>Envío gratis</strong> en compras mayores a $130.000.</p>
-            <p>Para compras menores, consultá el costo de envío por motomensajería antes de confirmar el pedido.</p>
-            <p>Coordinamos todo por WhatsApp.</p>
-          </div>
-        </div>
-        <div class="accordion-item">
-          <button class="accordion-btn" onclick="toggleAccordion(this)">
             🔄 Políticas de cambio
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
           </button>
@@ -579,7 +627,9 @@ async function irAPagar() {
   if (_orderCompleted) return;
   if (!validate()) return;
 
-  const metodo   = getMetodoPago();
+  const metodo      = getMetodoPago();
+  const metodoEnvio = getMetodoEnvio();
+  const direccion   = metodoEnvio === "domicilio" ? document.getElementById("inp-direccion").value.trim() : "";
   const nombre   = document.getElementById("inp-nombre").value.trim();
   const apellido = document.getElementById("inp-apellido").value.trim();
   const tel      = document.getElementById("inp-tel").value.trim();
@@ -612,6 +662,7 @@ async function irAPagar() {
       body: JSON.stringify({
         backend: "supabase", clienteId: clienteData.id, items: cart,
         pago: metodo === "nave" ? "Tarjeta (Nave)" : "Transf. Banc.",
+        metodoEnvio, direccion,
       }),
     });
     const pedido = await ordersRes.json();
@@ -632,7 +683,7 @@ async function irAPagar() {
         idPedido, codigoCliente: clienteData.codigo,
         nombre, apellido, email, telefono: tel, items: cart,
         subtotal: totalLista, descuento: ahorro, total: totalFinal,
-        pago: metodo, envio: "retiro",
+        pago: metodo, envio: metodoEnvio === "domicilio" ? "Envío a domicilio" : "Retiro Habitat", direccion,
       }),
     }).catch(() => {});
 
@@ -647,6 +698,7 @@ async function irAPagar() {
     sessionStorage.setItem("nord_last_order", JSON.stringify({
       idPedido, nombre, apellido, items: lineasConfirmacion, total: totalFinal,
       subtotal: totalLista, descuento: ahorro, pago: metodo,
+      metodoEnvio, direccion,
     }));
 
     // 4. Flujo según método. A Nave le pasamos el uuid del pedido (pedido.id),
