@@ -656,18 +656,27 @@ tienen botón propio, 2026-12-06).
   `reactivarCliente()`, reusa `waNumber()`). `clientesStats()` calcula
   ambos a partir de `getOrdenes()`/`getPedidos()`, ya cacheados por las
   pestañas Órdenes/Pedidos — no agrega ningún fetch nuevo a Supabase.
-- **Gastos — categorías libres** (2026-12-06, a pedido de Flor: "que se
-  pueda agregar nuevas categorias si quisieramos"): los 3 lugares donde se
-  elegía categoría (alta nueva, edición inline de la tabla, hoja de
-  detalle mobile) eran un `<select>` cerrado a `GASTO_CATEGORIAS` — ahora
-  son `<input list="gasto-cat-dl">` con un `<datalist>` de sugerencias
-  (`gastoCatOptions()`: la lista base + cualquier categoría ya usada en
-  los gastos cargados), así que se puede tipear cualquier cosa nueva sin
-  tocar código — esto es lo que el propio CLAUDE.md ya documentaba como
-  intención original ("texto libre con sugerencias en un datalist, no
-  enum") pero la implementación real seguía siendo un `<select>` cerrado;
-  ahora sí coinciden. Se agregó "Marketing" a `GASTO_CATEGORIAS` (las
-  sugerencias base).
+- **Gastos — categorías extensibles** (2026-12-06, a pedido de Flor: "que
+  se pueda agregar nuevas categorias si quisieramos"): los 3 lugares donde
+  se elegía categoría (alta nueva, edición inline de la tabla, hoja de
+  detalle mobile) eran un `<select>` cerrado a `GASTO_CATEGORIAS`. Se
+  agregó "Marketing" a esa lista base.
+  **Primer intento (reemplazado el mismo día):** `<input list="...">` +
+  `<datalist>` de sugerencias — esto es lo que el propio CLAUDE.md ya
+  documentaba como intención original ("texto libre con sugerencias en un
+  datalist, no enum"), pero Flor lo probó y no le gustó: "se ve feo, las
+  categorías se ven raras" (el `<input>` no hereda el estilo de
+  `table.pr-table td select`, que sí tienen las demás celdas tipo
+  `<select>`) y "no veo la opción para agregar una nueva" (nada indicaba
+  que se podía escribir libre).
+  **Solución final:** sigue siendo un `<select>` (mismo look que siempre)
+  con un último `<option>` fijo "+ Agregar categoría nueva…"
+  (`gastoCatSelectOptionsHtml()`); elegirlo pide el nombre con un
+  `prompt()` y lo agrega como opción nueva (`gaCatOnChange()`, reusa una
+  ya existente con el mismo nombre si alguien ya la escribió esta
+  sesión). `gastoCatOptions()` (la lista base + cualquier categoría ya
+  usada en `DATA.gastos`) sigue igual, sólo cambió cómo se ofrece agregar
+  una nueva.
 - **Catálogo (Configuración) como backend completo** (2026-12-06, a
   pedido de Flor: "que funcione como un backend de lo que esta en
   supabase y figura en la pagina"): la ficha de una prenda (`openPrenda`)

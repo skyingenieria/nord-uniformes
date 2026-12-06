@@ -640,14 +640,47 @@ function updateBack(){ const b=$("#back-btn"); if(b) b.style.display=(sheetOpen|
 function refresh(){ const k=mapData(TAB); if(k) DATA[k] = null; render(true); toast("Actualizado"); }
 function mapData(tab){ return (tab==="vender"||tab==="stock"||tab==="configuracion")?"catalogo": tab==="precios"?"preciosCostos": tab==="contabilidad"?"facturas": (tab==="finanzas"||tab==="ajustes")?null: tab; }
 const GASTO_CATEGORIAS = ["Logística","Bolsas y packaging","Software","Impuestos","Marketing","Otros"];
-// Texto libre con sugerencias (2026-12-06, a pedido de Flor: "que se pueda
-// agregar nuevas categorias si quisieramos") -- antes era un <select> cerrado
-// a GASTO_CATEGORIAS, que no dejaba escribir nada nuevo. Las sugerencias del
-// datalist son la lista base + cualquier categoría ya usada en los gastos
-// cargados (para que una categoría tipeada una vez quede sugerida después).
+// Categorías extensibles (2026-12-06, a pedido de Flor: "que se pueda
+// agregar nuevas categorias si quisieramos"). Primer intento fue un
+// <input list="..."> con datalist -- Flor lo probó y no le gustó ("se ve
+// feo", "no veo la opción para agregar una nueva") porque perdía el look
+// de <select> del resto de las celdas editables (`table.pr-table td
+// select` tiene su propio estilo, un <input> no lo hereda) y la opción de
+// escribir uno nuevo no era obvia. Ahora sigue siendo un <select> (mismo
+// look que antes) con un ítem final explícito "+ Agregar categoría
+// nueva…" (`gastoCatSelectOptionsHtml`/`gaCatOnChange`) que al elegirlo
+// pide el nombre con un `prompt()` y la agrega como opción nueva —
+// mantiene el estilo de siempre y además la opción de sumar una categoría
+// queda a la vista, no escondida en un dropdown de autocompletar.
 function gastoCatOptions(){
   const usadas=(DATA.gastos||[]).map(g=>g.categoria).filter(Boolean);
   return [...new Set([...GASTO_CATEGORIAS, ...usadas])].sort((a,b)=>a.localeCompare(b,"es"));
+}
+function gastoCatSelectOptionsHtml(selected){
+  const cats=gastoCatOptions();
+  const list = (selected && !cats.includes(selected)) ? [selected, ...cats] : cats;
+  return list.map(c=>`<option value="${esc(c)}" ${c===selected?"selected":""}>${esc(c)}</option>`).join("")
+    + `<option value="__nueva__">+ Agregar categoría nueva…</option>`;
+}
+// onchange compartido de los 3 <select> de categoría de Gastos (alta,
+// edición inline, hoja mobile). Si se elige "+ Agregar categoría nueva…"
+// pide el nombre y lo agrega como <option> antes de ese ítem (reusa una ya
+// existente con el mismo nombre si alguien ya la escribió); si cancela,
+// vuelve a la primera opción real. `afterFn`, si viene, se llama con el
+// valor final (lo usa `gaCategoriaSelectHtml` para guardar al tocarlo).
+function gaCatOnChange(sel, afterFn){
+  if(sel.value==="__nueva__"){
+    const nueva=((typeof prompt==="function" ? prompt("Nombre de la nueva categoría:") : "")||"").trim();
+    if(!nueva){ sel.value = sel.dataset.prevValue || sel.options[0].value; return; }
+    let opt=[...sel.options].find(o=>o.value.toLowerCase()===nueva.toLowerCase());
+    if(!opt){
+      opt=document.createElement("option"); opt.value=nueva; opt.textContent=nueva;
+      sel.insertBefore(opt, sel.querySelector('option[value="__nueva__"]'));
+    }
+    sel.value=opt.value;
+  }
+  sel.dataset.prevValue=sel.value;
+  if(afterFn) afterFn(sel.value);
 }
 
 // ─────────────────────────────────────────────────────────────── DATA (Supabase)
@@ -1508,14 +1541,18 @@ async function viewFinanzas(v,force){
       return { mes:k, ...s, neto, acumulado };
     });
     const inversionTotal = rows.reduce((a,r)=>a+r.inversiones,0);
+    const facturacionTotal = rows.reduce((a,r)=>a+r.ventas,0);
+    const gastosTotal = rows.reduce((a,r)=>a+r.gastos,0);
     const flujoAcumuladoTotal = rows.length ? rows[rows.length-1].acumulado : 0;
     const recuperada = inversionTotal>0 && flujoAcumuladoTotal>=inversionTotal;
     const ultimos12 = rows.slice(-12);
     v.innerHTML = `
       <div class="view-title">Finanzas</div>
-      <p style="font-size:12.5px;color:var(--muted);margin-top:-8px">Compras, ventas, gastos e inversiones mes a mes -- flujo neto operativo = ventas − compras − gastos.</p>
+      <p style="font-size:12.5px;color:var(--muted);margin-top:-8px">Compras, ventas, gastos e inversiones mes a mes -- flujo neto operativo = ventas (facturación completa, no ganancia) − compras − gastos.</p>
       <div class="kpi-grid grid4" style="margin-bottom:14px">
-        <div class="kpi hl"><div class="lbl">Inversión total aportada</div><div class="val">${fmt(inversionTotal)}</div><div class="sub">Egresos (015), convertido a ARS</div></div>
+        <div class="kpi hl"><div class="lbl">Inversión total aportada</div><div class="val">${fmt(inversionTotal)}</div><div class="sub">Egresos (015), convertido a ARS -- pendiente de precisar qué cuenta, ver nota abajo</div></div>
+        <div class="kpi"><div class="lbl">Facturación completa</div><div class="val">${fmt(facturacionTotal)}</div><div class="sub">histórico, precio de venta (no margen)</div></div>
+        <div class="kpi"><div class="lbl">Gastos totales</div><div class="val">${fmt(gastosTotal)}</div><div class="sub">histórico, 013_gastos</div></div>
         <div class="kpi gold"><div class="lbl">Flujo acumulado</div><div class="val">${fmt(flujoAcumuladoTotal)}</div><div class="sub">histórico, ventas−compras−gastos</div></div>
         <div class="kpi"><div class="lbl">¿Recuperamos la inversión?</div><div class="val" style="color:${recuperada?'var(--green)':'var(--red)'}">${inversionTotal<=0?"—":(recuperada?"Sí":"Todavía no")}</div>
           <div class="sub">${inversionTotal>0?(recuperada?`Superávit ${fmt(flujoAcumuladoTotal-inversionTotal)}`:`Faltan ${fmt(inversionTotal-flujoAcumuladoTotal)}`):"Sin egresos cargados"}</div></div>
@@ -4213,10 +4250,8 @@ async function viewGastos(v,force){
     const totalHist=list0.reduce((s,g)=>s+(Number(g.monto)||0),0);
     const ym=todayISO().slice(0,7);
     const totalMes=list0.filter(g=>String(g.fecha||"").slice(0,7)===ym).reduce((s,g)=>s+(Number(g.monto)||0),0);
-    const catOpts=gastoCatOptions().map(c=>`<option value="${esc(c)}"></option>`).join("");
     const mobile=isMobileVender();
     v.innerHTML=`
-      <datalist id="gasto-cat-dl">${catOpts}</datalist>
       <div class="view-title" style="display:flex;justify-content:space-between;align-items:center;gap:8px">
         <span>Gastos</span>${exportBtnHtml("exportGastosExcel()")}
       </div>
@@ -4228,7 +4263,7 @@ async function viewGastos(v,force){
         <div class="section-h" style="margin-top:0">+ Nuevo gasto</div>
         <div class="oi-add ga-add" id="ga-add-row">
           <input type="text" id="ga-fecha" value="${todayISO()}">
-          <input type="text" id="ga-cat" list="gasto-cat-dl" placeholder="Categoría (elegí o escribí)">
+          <select id="ga-cat" onchange="gaCatOnChange(this)">${gastoCatSelectOptionsHtml(null)}</select>
           <input type="text" inputmode="numeric" id="ga-monto" placeholder="Monto">
           <input type="text" id="ga-prov" placeholder="Proveedor (opcional)">
           <input type="text" id="ga-desc" placeholder="Descripción (opcional)">
@@ -4309,7 +4344,7 @@ function gaDisplay(g,field){
   return esc(g[field] || ((field==="proveedor"||field==="descripcion")?"—":""));
 }
 function gaCategoriaSelectHtml(g){
-  return `<input type="text" list="gasto-cat-dl" value="${esc(g.categoria||"")}" onchange="gaSaveCell('${g.id}','categoria',this.value.trim())">`;
+  return `<select onchange="gaCatOnChange(this, v=>gaSaveCell('${g.id}','categoria',v))">${gastoCatSelectOptionsHtml(g.categoria)}</select>`;
 }
 function gaRowHtml(g){
   return `<tr id="ga-row-${g.id}">
@@ -4334,7 +4369,7 @@ function gaOpenDetail(id){
   const g=(DATA.gastos||[]).find(x=>x.id===id); if(!g) return;
   openCenterSheet(`<div class="grabber"></div><h3>Editar gasto</h3>
     <div class="field"><label>Fecha</label><input type="text" id="gad-fecha" value="${esc(g.fecha||"")}"></div>
-    <div class="field"><label>Categoría</label><input type="text" id="gad-cat" list="gasto-cat-dl" value="${esc(g.categoria||"")}"></div>
+    <div class="field"><label>Categoría</label><select id="gad-cat" onchange="gaCatOnChange(this)">${gastoCatSelectOptionsHtml(g.categoria)}</select></div>
     <div class="field"><label>Monto</label><input type="text" inputmode="numeric" id="gad-monto" value="${fmtMiles(g.monto)}" oninput="milesOnInput(this)"></div>
     <div class="field"><label>Proveedor</label><input type="text" id="gad-prov" value="${esc(g.proveedor||"")}"></div>
     <div class="field"><label>Descripción</label><input type="text" id="gad-desc" value="${esc(g.descripcion||"")}"></div>
