@@ -375,6 +375,17 @@ tienen botón propio, 2026-12-06).
   - **Órdenes:** Prenda, Talle, Cliente, Pedido (`window._orPrendaSel` /
     `_orTalleSel` / `_orClienteSel` / `_orPedidoSel`; `window._orRedraw`
     porque `draw()` es un closure de `viewOrdenes`).
+    **Fix 2026-12-06** (Flor: "en las ordenes no funciona el filtro por
+    prenda"): `005_ordenes.nombre_prenda` es una columna denormalizada
+    (snapshot al vender, no un join en vivo a `001_prendas`), y algunas
+    filas viejas tenían espacios de más al final/principio -- el filtro
+    armaba dos checkboxes que a simple vista eran "la misma prenda" pero
+    no matcheaban entre sí (uno filtraba sólo una parte de las ventas de
+    esa prenda). `clienteNombre` ya se armaba con `.trim()` en
+    `fetchOrdenes()`, por eso el filtro de Cliente sí andaba bien --
+    ahora `nombre_prenda` también se trimea ahí (y en
+    `fetchOrdenesDashboard()`, que tenía el mismo problema y partía "Top
+    prendas vendidas" del Dashboard en dos filas para el mismo caso).
   - **Pedidos:** Cliente, Entrega (`_pedClienteSel`/`_pedEntregaSel`) —
     se suman al filtro rápido Todos/Deben/A entregar que ya existía
     (`.seg`), no lo reemplazan. Esta vista no tenía un `draw()` incremental
@@ -732,6 +743,12 @@ Verificado vía API REST (anon key) que `104_pedidos_con_saldo` ya devuelve
 solapa Objetivos ya pueden funcionar de verdad (antes de esto, con la
 migración sin correr, caían a los defaults razonables documentados en sus
 propias secciones más arriba, sin romper nada).
+
+`supabase/data/15_objetivos_mensuales.sql` — **corrida y confirmada**
+2026-12-06: crea `017_objetivos_mensuales` con su RLS y precarga jun 2026 -
+dic 2027. Verificado que la tabla existe vía API REST (devuelve 200, antes
+daba error de relación inexistente) -- la pestaña Objetivos ya puede
+guardar el objetivo de cada mes de verdad.
 
 ---
 

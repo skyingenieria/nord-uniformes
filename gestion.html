@@ -812,7 +812,15 @@ async function fetchOrdenes(){
   return (ordenes||[]).map(o=>{
     const ped = pedMap[o.pedido_id] || {};
     const cli = cliMap[ped.cliente_id] || {};
-    return { ...o, pedidoNumero: ped.numero||"", fecha: ped.created_at?ped.created_at.slice(0,10):"",
+    // nombre_prenda sin trim (2026-12-06, bug reportado por Flor: "en las
+    // ordenes no funciona el filtro por prenda") -- es una columna
+    // denormalizada (snapshot al vender, no un join en vivo a 001_prendas),
+    // así que algunas filas viejas tienen espacios de más al final/principio
+    // y el filtro de prenda las trataba como un valor DISTINTO del mismo
+    // nombre sin espacios (dos checkboxes que a simple vista son "la misma
+    // prenda" pero no matcheaban entre sí). clienteNombre ya se armaba con
+    // .trim() -- por eso el filtro de Cliente sí andaba bien.
+    return { ...o, nombre_prenda: String(o.nombre_prenda||"").trim(), pedidoNumero: ped.numero||"", fecha: ped.created_at?ped.created_at.slice(0,10):"",
       clienteId: ped.cliente_id||null, clienteNombre: `${cli.nombre||""} ${cli.apellido||""}`.trim() };
   });
 }
@@ -1070,7 +1078,10 @@ async function fetchOrdenesDashboard(){
   const { data, error } = await getClient().from("005_ordenes")
     .select("cantidad,precio_unitario,costo_unitario,nombre_prenda,pedido:004_pedidos(created_at)");
   if(error) throw error;
-  return data||[];
+  // nombre_prenda sin trim (mismo bug que fetchOrdenes(), ver ahí) -- sin
+  // esto, "Top prendas vendidas" del Dashboard también partía una misma
+  // prenda en dos filas si alguna venta vieja tenía espacios de más.
+  return (data||[]).map(o=>({ ...o, nombre_prenda: String(o.nombre_prenda||"").trim() }));
 }
 const fmtUsd = (n)=> "US$" + Math.round(Number(n)||0).toLocaleString("es-AR");
 // Cotización diaria del dólar blue (014_dolar_blue) — se usa para convertir
