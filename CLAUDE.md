@@ -270,6 +270,25 @@ factura), Catálogo (alta de prendas/talles).
   `<button>` de Clientes no se movió en el DOM para no alterar el orden del
   sidebar de escritorio (que no cambió: sigue mostrando todas las pestañas,
   Dashboard incluido bajo "Inicio").
+- **Mobile con acceso a todas las pestañas** (2026-12-06, a pedido de Flor:
+  "necesito que la version mobile tenga todas las funciones la version
+  web" — hasta acá, Órdenes/Proveedores/Compras/Precios y costos/
+  Contabilidad/Egresos/Catálogo eran `desk-only` y no había ninguna forma
+  de llegar a ellas desde el celular, sólo Stock/Pedidos/Gastos/Dashboard
+  tenían tarjeta en la Home): `viewInicioHome` (ver arriba) ahora tiene una
+  segunda sección "Más" con 7 tarjetas más (Órdenes, Proveedores, Compras,
+  Precios y costos, Contabilidad, Egresos, Catálogo — `go('ordenes')`
+  etc.), así que las 13 pestañas de la app quedan a un toque desde Inicio.
+  La bottom bar (4 accesos) y el sidebar de escritorio no cambiaron — esto
+  es sólo la Home. De las pestañas nuevas, **Egresos** es la única que no
+  renderizaba bien en pantalla chica (la tabla editable de 9 columnas, sin
+  rama mobile) — se le dio el mismo tratamiento que Gastos ya tenía
+  (desktop: tabla editable tipo Excel; mobile: lista de sólo lectura
+  `.vm-row` con `egRowHtmlMobile`, tocar una fila abre `egOpenDetail` con
+  todos los campos). Las demás (Órdenes, Proveedores, Compras, Precios,
+  Contabilidad) ya usaban `.pr-table`/`.table-wrap` (scroll horizontal) o
+  listas simples, que ya andaban en mobile desde antes — no necesitaron
+  cambios de layout, sólo quedar alcanzables.
 - **Stock** (rediseño 2026-11-10, a pedido de Flor: "que se vea tipo tabla
   filtrable por prenda, por talle y por cantidad" — reemplaza el rediseño
   2026-09-28 de lista de prendas + detalle por variante al tocar, que
@@ -422,8 +441,11 @@ factura), Catálogo (alta de prendas/talles).
 - **Pendiente (a futuro, sesión aparte):** Flor pidió eventualmente llevar
   más de la arquitectura de `gestion.html` a un estilo más parecido a
   Shopify POS — la Home de mobile, Vender y la edición de pedidos ya se
-  hicieron (2026-09-28); falta pensar Stock/Precios/Compras/Contabilidad si
-  hace falta, retomar cuando surja.
+  hicieron (2026-09-28), Stock también (2026-11-10). Todas las pestañas ya
+  son alcanzables en mobile desde la Home (2026-12-06, ver arriba) pero
+  Precios/Compras/Contabilidad siguen siendo la tabla tipo Excel de
+  escritorio sin un rediseño mobile dedicado (a diferencia de Gastos y
+  Egresos, que ya tienen su versión lista+hoja) — retomar si hace falta.
 - **Facturación ARCA + Drive:** desde Pedidos se emite Factura C real (acción
   `facturar-supabase` de `api/erp.js`). Al emitir se genera el PDF (reusando
   `/factura.js` + `/factura-pdf.js`, los mismos scripts estáticos que usaba
