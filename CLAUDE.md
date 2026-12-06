@@ -679,15 +679,15 @@ Verificado end-to-end (Playwright con cuenta de prueba descartable + cálculo
 independiente contra la API de Supabase): Dashboard, tab Egresos y tab
 Gastos andando sin errores.
 
-`supabase/data/14_canal_config.sql` — **PENDIENTE DE CORRER** (tanda de 9
-features, 2026-12-06): agrega `004_pedidos.canal` (default `'manual'`),
+`supabase/data/14_canal_config.sql` — **corrida y confirmada** 2026-12-06
+(tanda de 9 features): agrega `004_pedidos.canal` (default `'manual'`),
 recrea `104_pedidos_con_saldo` con `canal` al final del `select`, y crea
-`016_config` (fila única, `objetivo_mensual_prendas`) con su RLS. Sin esto:
-la tarjeta "Ventas por canal" del Dashboard muestra todo como "manual" (ver
-esa migración, es un fallback razonable) y la solapa Objetivos no puede
-guardar el objetivo (`fetchConfig()` cae a un default de `0` en vez de
-tirar error — no rompe nada, pero no persiste el valor hasta que la tabla
-exista). Pedirle a Fede/Flor que la corra en el SQL Editor de Supabase.
+`016_config` (fila única, `objetivo_mensual_prendas`) con su RLS.
+Verificado vía API REST (anon key) que `104_pedidos_con_saldo` ya devuelve
+`canal` en cada fila — la tarjeta "Ventas por canal" del Dashboard y la
+solapa Objetivos ya pueden funcionar de verdad (antes de esto, con la
+migración sin correr, caían a los defaults razonables documentados en sus
+propias secciones más arriba, sin romper nada).
 
 ---
 
