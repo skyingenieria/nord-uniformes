@@ -484,7 +484,7 @@ let PROFILE = null;   // { id, nombre, rol }
 let TAB = "inicio";
 let navStack = [];
 let sheetOpen = false;
-const DATA = { catalogo:null, clientes:null, pedidos:null, ordenes:null, proveedores:null, compras:null, preciosCostos:null, facturas:null, gastos:null, egresos:null, dolarBlue:null, stockValor:null, config:null };
+const DATA = { catalogo:null, clientes:null, pedidos:null, ordenes:null, proveedores:null, compras:null, preciosCostos:null, facturas:null, gastos:null, egresos:null, dolarBlue:null, stockValor:null, objetivos:null };
 let cart = [];
 let venta = { cliente:null, descuentoTipo:"fixed", descuentoValor:0, envio:0, pago:"Tarjeta (Nave)" };
 
@@ -638,7 +638,7 @@ function go(tab,opts){
 function goBack(){ if(sheetOpen){ closeSheet(); return; } if(navStack.length) history.back(); }
 function updateBack(){ const b=$("#back-btn"); if(b) b.style.display=(sheetOpen||navStack.length>0)?"grid":"none"; }
 function refresh(){ const k=mapData(TAB); if(k) DATA[k] = null; render(true); toast("Actualizado"); }
-function mapData(tab){ return (tab==="vender"||tab==="stock"||tab==="configuracion")?"catalogo": tab==="precios"?"preciosCostos": tab==="contabilidad"?"facturas": tab==="objetivos"?"config": (tab==="finanzas"||tab==="ajustes")?null: tab; }
+function mapData(tab){ return (tab==="vender"||tab==="stock"||tab==="configuracion")?"catalogo": tab==="precios"?"preciosCostos": tab==="contabilidad"?"facturas": (tab==="finanzas"||tab==="ajustes")?null: tab; }
 const GASTO_CATEGORIAS = ["Logística","Bolsas y packaging","Software","Impuestos","Marketing","Otros"];
 // Texto libre con sugerencias (2026-12-06, a pedido de Flor: "que se pueda
 // agregar nuevas categorias si quisieramos") -- antes era un <select> cerrado
@@ -709,28 +709,41 @@ async function fetchProveedores(){
 }
 async function getProveedores(force){ if(force||!DATA.proveedores) DATA.proveedores = await fetchProveedores(); return DATA.proveedores; }
 
-// Fila única de configuración editable desde la app (hoy sólo el objetivo
-// mensual de prendas de la solapa Objetivos). Si la migración 14 todavía no
-// corrió en Supabase, la tabla no existe -- se devuelve un default en 0 en
-// vez de romper el Dashboard/Objetivos (igual criterio que dolarBlue/stock
-// de viewInicio: una feature nueva no puede tirar abajo lo que ya andaba).
-async function fetchConfig(){
-  try{
-    const { data, error } = await getClient().from("016_config").select("*").eq("id",1).maybeSingle();
-    if(error) throw error;
-    return data || { id:1, objetivo_mensual_prendas:0 };
-  }catch(e){ return { id:1, objetivo_mensual_prendas:0, _missing:true }; }
+// Objetivo mensual de prendas, uno por mes (2026-12-06, a pedido de Flor:
+// "quiero tener una tabla e ir poniendo los objetivos de cada mes" --
+// reemplaza el objetivo único de antes, ver migración 15). El rango de
+// meses que se muestra es fijo (jun 2026 a dic 2027, pedido explícito de
+// Flor), independiente de qué filas existan en la tabla -- un mes sin fila
+// todavía vale 0 (`objetivosMesesRange()` + fallback `||0` al leer).
+function objetivosMesesRange(){
+  const out=[]; let y=2026, m=6;
+  while(y<2027 || (y===2027 && m<=12)){
+    out.push(`${y}-${String(m).padStart(2,"0")}`);
+    m++; if(m>12){ m=1; y++; }
+  }
+  return out;
 }
-async function getConfig(force){ if(force||!DATA.config) DATA.config = await fetchConfig(); return DATA.config; }
-async function guardarObjetivo(){
-  const val=Math.max(0, Math.round(+$("#obj-input").value||0));
-  const btn=$("#obj-save"); btn.disabled=true; btn.textContent="Guardando…";
+// Si la migración 15 todavía no corrió en Supabase, la tabla no existe --
+// se devuelve {} (todo en 0) en vez de romper la solapa Objetivos (igual
+// criterio que dolarBlue/stock de viewInicio).
+async function fetchObjetivos(){
   try{
-    const { error } = await getClient().from("016_config").upsert({ id:1, objetivo_mensual_prendas:val });
+    const { data, error } = await getClient().from("017_objetivos_mensuales").select("mes,objetivo_prendas");
     if(error) throw error;
-    DATA.config = { ...(DATA.config||{id:1}), objetivo_mensual_prendas:val };
-    toast("Objetivo actualizado"); render(true);
-  }catch(e){ toast(friendlyError(e),true); btn.disabled=false; btn.textContent="Guardar"; }
+    return Object.fromEntries((data||[]).map(r=>[r.mes, Number(r.objetivo_prendas)||0]));
+  }catch(e){ return {}; }
+}
+async function getObjetivos(force){ if(force||!DATA.objetivos) DATA.objetivos = await fetchObjetivos(); return DATA.objetivos; }
+async function guardarObjetivoMes(mes, input){
+  const val=Math.max(0, Math.round(+input.value||0));
+  input.disabled=true;
+  try{
+    const { error } = await getClient().from("017_objetivos_mensuales").upsert({ mes, objetivo_prendas: val });
+    if(error) throw error;
+    DATA.objetivos = DATA.objetivos||{}; DATA.objetivos[mes]=val;
+    toast("Objetivo guardado");
+    await viewObjetivos($("#view"), false);
+  }catch(e){ toast(friendlyError(e),true); input.disabled=false; }
 }
 
 // Pedidos con saldo + cliente + items, armado sobre la vista 104_pedidos_con_saldo
@@ -1249,11 +1262,16 @@ async function viewInicio(v,force,forceDashboard){
       <p style="font-size:11.5px;color:var(--muted);margin-top:-8px">De qué manera entró cada pedido -- "Web" es el checkout de la página, "WhatsApp / en persona" es lo cargado a mano en Ventas (sólo pedidos nuevos desde que se agregó esto quedan clasificados; los de antes caen en "WhatsApp / en persona" por defecto).</p>
       ${ventaCanalHtml(peds)}
 
-      <div class="section-h" style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <div class="section-h" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
         <span>Tráfico del sitio (GA4)</span>
-        <div style="display:flex;gap:8px;align-items:center">
-          <select id="ga4-month" style="padding:6px 8px;border:1.5px solid var(--line);border-radius:8px;font-size:12.5px" onchange="loadGA4(this.value||null)">${ga4MonthOptionsHtml()}</select>
-          <button class="btn ghost sm" onclick="loadGA4($('#ga4-month').value||null)">Ver tráfico</button>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <select id="ga4-month" style="padding:6px 8px;border:1.5px solid var(--line);border-radius:8px;font-size:12.5px" onchange="ga4MonthChanged()">${ga4MonthOptionsHtml()}</select>
+          <span id="ga4-custom-range" style="display:none;gap:6px;align-items:center">
+            <input type="date" id="ga4-from" style="padding:5px 6px;border:1.5px solid var(--line);border-radius:8px;font-size:12.5px">
+            <span style="color:var(--muted);font-size:12px">a</span>
+            <input type="date" id="ga4-to" style="padding:5px 6px;border:1.5px solid var(--line);border-radius:8px;font-size:12.5px">
+          </span>
+          <button class="btn ghost sm" onclick="ga4VerTrafico()">Ver tráfico</button>
         </div>
       </div>
       <div id="ga4-box"></div>`;
@@ -1299,14 +1317,35 @@ function ga4MonthOptionsHtml(){
     const k=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
     opts+=`<option value="${k}">${MESES[d.getMonth()]} ${d.getFullYear()}</option>`;
   }
+  opts+=`<option value="custom">Personalizado...</option>`;
   return opts;
 }
-async function loadGA4(month){
+// Rango personalizado con calendario (2026-12-06, a pedido de Flor: "una
+// opcion custom con calendario para poner desde hasta") -- al elegir
+// "Personalizado..." en el <select> aparecen los dos inputs de fecha; no
+// se dispara solo (hace falta elegir las dos fechas primero), se carga
+// con el botón "Ver tráfico" como siempre.
+function ga4MonthChanged(){
+  const isCustom = $("#ga4-month").value==="custom";
+  $("#ga4-custom-range").style.display = isCustom ? "inline-flex" : "none";
+  if(!isCustom) loadGA4($("#ga4-month").value||null);
+}
+function ga4VerTrafico(){
+  const sel=$("#ga4-month").value;
+  if(sel==="custom"){
+    const from=$("#ga4-from").value, to=$("#ga4-to").value;
+    if(!from||!to) return toast("Elegí las dos fechas",true);
+    if(from>to) return toast("La fecha \"desde\" no puede ser posterior a \"hasta\"",true);
+    return loadGA4(null, from, to);
+  }
+  loadGA4(sel||null);
+}
+async function loadGA4(month, from, to){
   const box=$("#ga4-box"); if(!box) return;
   box.innerHTML='<div class="card"><div class="spinner" style="margin:14px auto"></div></div>';
   try{
     const token=await getAccessToken(); if(!token) throw new Error("Sesión inválida, volvé a iniciar sesión");
-    const qs = month ? `&month=${encodeURIComponent(month)}` : "";
+    const qs = (from&&to) ? `&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}` : (month ? `&month=${encodeURIComponent(month)}` : "");
     const r=await fetch(`/api/erp?action=ga4-metrics${qs}`,{headers:{Authorization:`Bearer ${token}`}});
     const d=await r.json();
     if(!r.ok) throw new Error(d.error||"No se pudo cargar el tráfico");
@@ -1347,7 +1386,7 @@ async function loadGA4(month){
       <div class="section-h" style="margin-top:0">Sesiones por mes (últimos 12)</div>
       <div class="card"><div class="daily">${mbars||'<div class="empty">Sin datos</div>'}</div></div>
       <div class="grid2" style="margin-top:14px">
-        <div><div class="section-h" style="margin-top:0">Sesiones por día${month?` (${esc(month)})`:""}</div><div class="card"><div class="daily">${dbars||'<div class="empty">Sin datos</div>'}</div></div></div>
+        <div><div class="section-h" style="margin-top:0">Sesiones por día${(d.range && /^\d{4}-\d{2}-\d{2}$/.test(d.range.startDate))?` (${esc(d.range.startDate)} a ${esc(d.range.endDate)})`:""}</div><div class="card"><div class="daily">${dbars||'<div class="empty">Sin datos</div>'}</div></div></div>
         <div><div class="section-h" style="margin-top:0">Canales de origen</div><div class="card"><div class="bars">${chBars}</div></div></div>
       </div>
       <div class="section-h">Origen detallado (fuente / medio)</div>
@@ -1361,16 +1400,13 @@ async function loadGA4(month){
 
 // ─────────────────────────────────────────────────────────────── OBJETIVOS
 // Progreso vs. objetivo mensual de prendas vendidas (2026-12-06, a pedido de
-// Flor). El objetivo es un solo número editable (016_config, ver migración
-// 14) -- no hay un objetivo distinto por mes, es el mismo número que se usa
-// para evaluar cada mes (si en el futuro hace falta variar por mes, ahí se
-// agrega un histórico tipo 010_precios; por ahora Flor pidió un objetivo de
-// prendas por mes a secas, sin matices).
+// Flor). Tabla con un objetivo editable por mes (017_objetivos_mensuales,
+// ver migración 15), de junio 2026 a diciembre 2027 fijo -- reemplaza el
+// objetivo único que había antes (un solo número para todos los meses).
 async function viewObjetivos(v,force){
   try{
     loading(v);
-    const [cfg, ordenes] = await Promise.all([ getConfig(force), fetchOrdenesDashboard() ]);
-    const objetivo = Number(cfg.objetivo_mensual_prendas)||0;
+    const [objetivos, ordenes] = await Promise.all([ getObjetivos(force), fetchOrdenesDashboard() ]);
     const now = new Date();
     const hoyISO = now.toLocaleDateString("sv-SE",{timeZone:"America/Argentina/Buenos_Aires"});
     const mesActual = hoyISO.slice(0,7);
@@ -1383,47 +1419,41 @@ async function viewObjetivos(v,force){
       if(!fecha) return;
       porMes[fecha] = (porMes[fecha]||0) + (Number(o.cantidad)||0);
     });
+    const objetivoMes = objetivos[mesActual]||0;
     const qtyMes = porMes[mesActual]||0;
-    const pct = objetivo>0 ? Math.min(100, qtyMes/objetivo*100) : 0;
-    const faltan = Math.max(0, objetivo-qtyMes);
+    const pct = objetivoMes>0 ? Math.min(100, qtyMes/objetivoMes*100) : 0;
+    const faltan = Math.max(0, objetivoMes-qtyMes);
     const ritmoNecesario = diasRestantes>0 ? faltan/diasRestantes : (faltan>0?faltan:0);
     const ritmoActual = diaDelMes>0 ? qtyMes/diaDelMes : 0;
-    const MESES=["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
-    const hist=[];
-    for(let i=5;i>=0;i--){
-      const d=new Date(now.getFullYear(), now.getMonth()-i, 1);
-      const k=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
-      hist.push({ label:`${MESES[d.getMonth()]} ${String(d.getFullYear()).slice(-2)}`, qty: porMes[k]||0, esActual: k===mesActual });
-    }
     v.innerHTML = `
       <div class="view-title">Objetivos</div>
-      <p style="font-size:12.5px;color:var(--muted);margin-top:-8px">Avance del mes en curso contra el objetivo de prendas vendidas.</p>
-      <div class="card" style="margin-bottom:14px">
-        <div class="section-h" style="margin-top:0">Objetivo mensual (prendas)</div>
-        <div style="display:flex;gap:8px;align-items:center">
-          <input type="number" min="0" id="obj-input" value="${objetivo||""}" placeholder="Ej: 150" style="flex:1;padding:12px 13px;border:1.5px solid var(--line);border-radius:12px">
-          <button class="btn sm gold" id="obj-save" onclick="guardarObjetivo()">Guardar</button>
-        </div>
-      </div>
-      ${objetivo<=0 ? `<div class="card"><div class="empty">Definí un objetivo arriba para ver el progreso del mes</div></div>` : `
+      <p style="font-size:12.5px;color:var(--muted);margin-top:-8px">Avance del mes en curso contra el objetivo de prendas vendidas. Cargá el objetivo de cada mes en la tabla de abajo.</p>
+      ${objetivoMes<=0 ? `<div class="card"><div class="empty">Cargá el objetivo de ${esc(mesLabel(mesActual))} en la tabla de abajo para ver el progreso</div></div>` : `
       <div class="kpi-grid grid4">
-        <div class="kpi hl"><div class="lbl">Vendidas este mes</div><div class="val">${qtyMes}</div><div class="sub">de ${objetivo} objetivo</div></div>
+        <div class="kpi hl"><div class="lbl">Vendidas este mes</div><div class="val">${qtyMes}</div><div class="sub">de ${objetivoMes} objetivo</div></div>
         <div class="kpi gold"><div class="lbl">Cumplimiento</div><div class="val">${pct.toFixed(0)}%</div><div class="sub">${faltan>0?`faltan ${faltan}`:"¡Objetivo cumplido!"}</div></div>
         <div class="kpi"><div class="lbl">Ritmo actual</div><div class="val">${ritmoActual.toFixed(1)}/día</div><div class="sub">día ${diaDelMes} de ${diasEnMes}</div></div>
         <div class="kpi"><div class="lbl">Ritmo necesario</div><div class="val" style="color:${ritmoNecesario>ritmoActual&&faltan>0?'var(--red)':'var(--green)'}">${ritmoNecesario.toFixed(1)}/día</div><div class="sub">${diasRestantes} día${diasRestantes!==1?"s":""} restantes</div></div>
       </div>
-      <div class="card" style="margin-top:14px">
+      <div class="card" style="margin:14px 0">
         <div style="background:var(--line);border-radius:999px;height:14px;overflow:hidden">
           <div style="background:${pct>=100?'var(--green)':'var(--dorado)'};height:100%;width:${pct}%;transition:width .3s"></div>
         </div>
-      </div>
-      <div class="section-h">Últimos 6 meses</div>
-      <div class="table-wrap"><table class="pr-table static"><thead><tr><th>Mes</th><th>Vendidas</th><th>Objetivo</th><th>Cumplido</th></tr></thead><tbody>${
-        hist.map(h=>{
-          const ok = objetivo>0 && h.qty>=objetivo;
-          return `<tr${h.esActual?' style="font-weight:700"':''}><td>${esc(h.label)}</td><td>${h.qty}</td><td>${objetivo}</td><td><span class="chip ${ok?'g':(h.esActual?'a':'r')}">${ok?"Sí":(h.esActual?"En curso":"No")}</span></td></tr>`;
+      </div>`}
+      <div class="section-h" ${objetivoMes>0?'':'style="margin-top:0"'}>Objetivo por mes (junio 2026 - diciembre 2027)</div>
+      <div class="table-wrap"><table class="pr-table static"><thead><tr><th>Mes</th><th>Objetivo</th><th>Vendidas</th><th>Cumplido</th></tr></thead><tbody>${
+        objetivosMesesRange().map(mes=>{
+          const obj=objetivos[mes]||0, qty=porMes[mes]||0, esActual=mes===mesActual;
+          const ok = obj>0 && qty>=obj;
+          const cumplido = obj<=0 ? "—" : (ok?"Sí":(esActual?"En curso":"No"));
+          return `<tr${esActual?' style="font-weight:700"':''}>
+            <td>${esc(mesLabel(mes))}</td>
+            <td><input type="number" min="0" value="${obj||""}" placeholder="0" style="width:90px;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px" onchange="guardarObjetivoMes('${mes}',this)"></td>
+            <td>${qty}</td>
+            <td><span class="chip ${ok?'g':(esActual?'a':(obj>0?'r':''))}">${cumplido}</span></td>
+          </tr>`;
         }).join("")
-      }</tbody></table></div>`}`;
+      }</tbody></table></div>`;
   }catch(e){ errBox(v,e); }
 }
 
@@ -3341,16 +3371,24 @@ async function guardarCliente(id){
 // dónde se llega a ellas (antes tenían su propio botón en el sidebar/Home,
 // ahora están acá adentro). go('proveedores')/go('egresos') desde este menú
 // empuja 'ajustes' al navStack, así que "volver" funciona solo.
+// Ajuste 2026-12-06 (2): la primera versión era un menú de 2 tarjetas que
+// llevaban a `go('proveedores')`/`go('egresos')` -- Flor pidió que se vean
+// igual que antes (como tabla), así que ahora se embeben las dos vistas
+// completas directo en esta misma pantalla (una abajo de la otra), en vez
+// de un menú intermedio. `viewProveedores`/`viewEgresos` no cambiaron: reciben
+// un contenedor (`v`) como siempre, así que renderizan igual de llenos que
+// cuando tenían su propio botón de sidebar -- sólo cambia que ahora
+// comparten la pantalla de Configuración en vez de tener una por tab.
 async function viewAjustes(v,force){
   v.innerHTML=`
     <div class="view-title">Configuración</div>
-    <p style="font-size:12.5px;color:var(--muted);margin-top:-8px">Secciones que no se usan tan seguido.</p>
-    <div class="card" style="cursor:pointer;padding:0" onclick="go('proveedores')">
-      <div class="row" style="padding:14px 16px"><div class="grow"><div class="name">🚚 Proveedores</div><div class="meta">Lista de proveedores</div></div><span style="color:var(--dorado);font-size:20px">›</span></div>
-    </div>
-    <div class="card" style="cursor:pointer;padding:0;margin-top:10px" onclick="go('egresos')">
-      <div class="row" style="padding:14px 16px"><div class="grow"><div class="name">💸 Egresos</div><div class="meta">Pagos / aportes extraordinarios de Flor y Fede</div></div><span style="color:var(--dorado);font-size:20px">›</span></div>
-    </div>`;
+    <div id="ajustes-proveedores"></div>
+    <hr style="border:none;border-top:1px solid var(--line);margin:24px 0">
+    <div id="ajustes-egresos"></div>`;
+  await Promise.all([
+    viewProveedores($("#ajustes-proveedores"), force),
+    viewEgresos($("#ajustes-egresos"), force),
+  ]);
 }
 
 // ─────────────────────────────────────────────────────────────── PROVEEDORES
