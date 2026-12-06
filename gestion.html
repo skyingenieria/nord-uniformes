@@ -1508,6 +1508,13 @@ async function viewFinanzas(v,force){
     ]);
     let dolarMap={};
     try{ await ensureDolarBlueUpToDate(); dolarMap=await getDolarBlue(true); }catch(e){}
+    // "Inversión inicial" = egresos pagados por Fede, Flor, FF o Sky (a
+    // pedido de Flor, 2026-12-06: "si está pagado por esos 4 es inversión")
+    // -- egresos con otro "pagado por" (ej. compras hechas con plata de
+    // ventas) NO cuentan como inversión a recuperar, quedan afuera del
+    // cálculo (aparte, no se pierden: siguen en la tabla de Egresos).
+    const INVERSORES = ["fede","flor","ff","sky"];
+    const esInversion = (pagadoPor)=> INVERSORES.includes(String(pagadoPor||"").trim().toLowerCase());
     const porMes = {}; // "YYYY-MM" -> {ventas,compras,gastos,inversiones}
     const touch=(k)=>{ if(!porMes[k]) porMes[k]={ventas:0,compras:0,gastos:0,inversiones:0}; return porMes[k]; };
     ordenes.forEach(o=>{
@@ -1524,6 +1531,7 @@ async function viewFinanzas(v,force){
       touch(fecha).gastos += Number(g.monto)||0;
     });
     (egresos||[]).forEach(e=>{
+      if(!esInversion(e.pagado_por)) return;
       const fecha = e.fecha ? String(e.fecha).slice(0,7) : null; if(!fecha) return;
       let monto = Number(e.monto_total)||0;
       if(String(e.moneda||"").toUpperCase()==="USD"){
@@ -1548,9 +1556,9 @@ async function viewFinanzas(v,force){
     const ultimos12 = rows.slice(-12);
     v.innerHTML = `
       <div class="view-title">Finanzas</div>
-      <p style="font-size:12.5px;color:var(--muted);margin-top:-8px">Compras, ventas, gastos e inversiones mes a mes -- flujo neto operativo = ventas (facturación completa, no ganancia) − compras − gastos.</p>
+      <p style="font-size:12.5px;color:var(--muted);margin-top:-8px">Compras, ventas, gastos e inversiones mes a mes -- flujo neto operativo = ventas (facturación completa, no ganancia) − compras − gastos. "Inversión inicial" = egresos pagados por Fede, Flor, FF o Sky -- otros egresos (ej. compras pagadas con plata de ventas) no cuentan como inversión a recuperar.</p>
       <div class="kpi-grid grid4" style="margin-bottom:14px">
-        <div class="kpi hl"><div class="lbl">Inversión total aportada</div><div class="val">${fmt(inversionTotal)}</div><div class="sub">Egresos (015), convertido a ARS -- pendiente de precisar qué cuenta, ver nota abajo</div></div>
+        <div class="kpi hl"><div class="lbl">Inversión inicial</div><div class="val">${fmt(inversionTotal)}</div><div class="sub">Egresos pagados por Fede/Flor/FF/Sky</div></div>
         <div class="kpi"><div class="lbl">Facturación completa</div><div class="val">${fmt(facturacionTotal)}</div><div class="sub">histórico, precio de venta (no margen)</div></div>
         <div class="kpi"><div class="lbl">Gastos totales</div><div class="val">${fmt(gastosTotal)}</div><div class="sub">histórico, 013_gastos</div></div>
         <div class="kpi gold"><div class="lbl">Flujo acumulado</div><div class="val">${fmt(flujoAcumuladoTotal)}</div><div class="sub">histórico, ventas−compras−gastos</div></div>
@@ -2633,12 +2641,14 @@ function pedRedrawRow(p){
 async function openPedido(pedidoId){
   const p=(DATA.pedidos||[]).find(x=>x.id===pedidoId); if(!p) return;
   openWideSheet(`<div class="grabber"></div><h3>${esc(p.numero)}</h3><p class="sub">${esc(p.clienteNombre)}</p><div class="spinner"></div>`);
-  const [{ data: items }] = await Promise.all([
+  const [{ data: items }, { data: pagos }] = await Promise.all([
     getClient().from("005_ordenes").select("*").eq("pedido_id", pedidoId),
+    getClient().from("006_pagos").select("id,monto,forma_pago,fecha").eq("pedido_id", pedidoId).order("fecha"),
     getCatalogo(),
   ]);
   window._pedCurrent = p;
   window._pedItems = items||[];
+  window._pedPagos = pagos||[];
   window._pedCatMap = Object.fromEntries((DATA.catalogo||[]).map(pr=>[pr.nombre,pr]));
   window._sheetPedidoId = pedidoId;
   oiRenderPedidoSheet();
@@ -2685,12 +2695,15 @@ function oiRenderPedidoSheet(){
 
     <div class="section-h" style="margin:20px 2px 8px">💵🚚 Pagos y entrega</div>
     <div class="card">
+      ${oiPagosListHtml()}
+      ${Number(p.saldo)>0.5 ? `
       <div class="field"><label>Monto que recibís ($)</label><input type="text" inputmode="numeric" id="pg-monto" value="${fmtMiles(Math.max(0,Math.round(p.saldo)))}" placeholder="0" oninput="milesOnInput(this)"></div>
       <div class="two">
         <div class="field"><label>Fecha</label><input id="pg-fecha" value="${todayISO()}"></div>
         <div class="field"><label>Forma de pago</label><select id="pg-forma">${pagoOpts.map(o=>`<option ${p.forma_pago===o?"selected":""}>${o}</option>`).join("")}</select></div>
       </div>
-      <button class="btn" id="pg-save" onclick='savePago(${JSON.stringify(p.id)})'>Registrar pago</button>
+      <button class="btn" id="pg-save" onclick='savePago(${JSON.stringify(p.id)})'>Registrar pago</button>`
+      : `<p style="color:var(--green);font-weight:700;font-size:13px;margin:${(window._pedPagos||[]).length?'4':'0'}px 0 0">✅ Pedido pagado por completo</p>`}
 
       <div class="two" style="margin-top:18px;padding-top:16px;border-top:1px dashed var(--line)">
         <div class="field"><label>Estado de entrega</label><select id="en-est">${opts.map(o=>`<option ${p.estado_envio===o?"selected":""}>${o}</option>`).join("")}</select></div>
@@ -3186,6 +3199,34 @@ async function guardarNotaPedido(pedidoId){
   }catch(e){ toast(friendlyError(e),true); }
   btn.disabled=false; btn.textContent="Guardar nota";
 }
+// Lista de pagos ya registrados (2026-12-06, a pedido de Flor: "cargué un
+// pago dos veces y quiero eliminarlo pero no puedo") -- antes no se veían
+// los pagos individuales, sólo el saldo. `window._pedPagos` se carga en
+// openPedido(); cada fila tiene su botón de eliminar.
+function oiPagosListHtml(){
+  const pagos=window._pedPagos||[];
+  if(!pagos.length) return "";
+  return `<div style="margin-bottom:14px">${pagos.map(pg=>`
+    <div class="row" id="pg-row-${pg.id}" style="padding:8px 0">
+      <div class="grow"><span class="name">${fmt(pg.monto)}</span> <span style="color:var(--muted);font-size:12.5px;font-weight:600">· ${esc(pg.forma_pago||"")} · ${esc(pg.fecha||"")}</span></div>
+      <button type="button" class="oi-del" title="Eliminar pago" onclick='eliminarPago(${JSON.stringify(pg.id)},${JSON.stringify(pg.monto)})'>✕</button>
+    </div>`).join("")}</div>`;
+}
+async function eliminarPago(pagoId, monto){
+  if(!(await confirmDialog(`¿Eliminar el pago de ${fmt(monto)}?`))) return;
+  try{
+    const { error } = await getClient().from("006_pagos").delete().eq("id", pagoId);
+    if(error) throw error;
+    window._pedPagos = (window._pedPagos||[]).filter(pg=>pg.id!==pagoId);
+    const p=window._pedCurrent;
+    if(p){
+      p.monto_pagado = Math.max(0, (Number(p.monto_pagado)||0) - (Number(monto)||0));
+      p.saldo = Number(p.total_venta) - p.monto_pagado;
+      oiRenderPedidoSheet(); pedRedrawRow(p);
+    }
+    toast("Pago eliminado");
+  }catch(e){ toast(friendlyError(e),true); }
+}
 // No cierra la hoja al guardar (antes sí) -- así se puede registrar el pago
 // y ajustar la entrega en la misma visita, sin tener que reabrir el pedido.
 // Refresca _pedCurrent en memoria (sin refetch) y redibuja la hoja entera.
@@ -3193,11 +3234,12 @@ async function savePago(pedidoId){
   const monto=parseMiles($("#pg-monto").value); if(!monto||monto<=0) return toast("Ingresá el monto",true);
   const btn=$("#pg-save"); btn.disabled=true; btn.textContent="Guardando…";
   try{
-    const { error } = await getClient().from("006_pagos").insert({
+    const { data: nuevo, error } = await getClient().from("006_pagos").insert({
       pedido_id: pedidoId, monto, forma_pago: $("#pg-forma").value, fecha: $("#pg-fecha").value.trim()||todayISO(),
-    });
+    }).select("id,monto,forma_pago,fecha").single();
     if(error) throw error;
     toast("Pago registrado");
+    window._pedPagos = [...(window._pedPagos||[]), nuevo];
     const p=window._pedCurrent;
     if(p && p.id===pedidoId){
       p.monto_pagado=(Number(p.monto_pagado)||0)+monto; p.saldo=Number(p.total_venta)-p.monto_pagado;

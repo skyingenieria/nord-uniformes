@@ -552,6 +552,17 @@ tienen botón propio, 2026-12-06).
   desactualizada) y se llama desde los cinco lugares de arriba en vez de
   vaciar `DATA.pedidos` (que de paso descartaba datos buenos sin
   necesidad: el pedido ya estaba al día en memoria).
+  **Ajuste 2026-12-06 (2)** (Flor: "cargué un pago dos veces y quiero
+  eliminarlo pero no puedo"): la tarjeta "Pagos y entrega" sólo mostraba
+  el saldo, nunca el detalle de cada pago de `006_pagos` — no había forma
+  de ver ni borrar uno puntual. `openPedido()` ahora también trae los
+  pagos del pedido (`window._pedPagos`) y `oiPagosListHtml()` los lista
+  arriba del formulario, cada uno con su botón ✕ (`eliminarPago()`, con
+  confirmación, resta el monto de `monto_pagado`/`saldo` en memoria y
+  redibuja sin refetch). Además, a pedido de Flor, el formulario
+  "Registrar pago" **desaparece** cuando el pedido ya está saldado
+  (`saldo<=0.5`, mismo umbral que usa el resto de la app) — en su lugar
+  se ve un "✅ Pedido pagado por completo".
 - **Pendiente (a futuro, sesión aparte):** Flor pidió eventualmente llevar
   más de la arquitectura de `gestion.html` a un estilo más parecido a
   Shopify POS — la Home de mobile, Vender y la edición de pedidos ya se
