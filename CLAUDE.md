@@ -343,6 +343,61 @@ factura), Catálogo (alta de prendas/talles).
   las funciones `coApply*Filter()` lo redibujan vía `window._coRedraw`
   (se asigna `window._coRedraw=draw` al armar la vista).
 
+- **Filtros multi-selección en el resto de las tablas del ERP** (2026-12-06,
+  a pedido de Flor: "necesito que este tipo de filtro lo repliques en
+  todas las tablas que haya en el erp"): Stock y Compras (arriba) ya tenían
+  el patrón escrito a mano, un par `openXxxFilter()`/`xxxApplyFilter()` por
+  columna — para el resto se generalizó en dos funciones genéricas en vez
+  de seguir escribiendo pares casi idénticos:
+  - `openMultiFilter(selKey, listId, title, options, onApply)` — abre el
+    `openCenterSheet` con la lista de checkboxes (reusa `mfCheckAll`), y
+    guarda `onApply` en `window._mfOnApply`.
+  - `mfApply(selKey, listId)` — lee los tildados, los guarda en
+    `window[selKey]` (un `Set`), cierra la hoja y llama a
+    `window._mfOnApply`.
+  - `mfUpdateBadges(filters)` — toma `[[idPrefix, selKey], ...]` y llena el
+    badge "(N)" de cada botón.
+
+  Stock/Compras **se dejaron como estaban** (ya en producción, sin
+  necesidad de tocar código que ya andaba) — por eso conviven dos estilos
+  para la misma idea; no es un olvido, está documentado acá para que no
+  parezca inconsistente más adelante.
+
+  Tablas con filtro agregado (columnas categóricas — las de texto libre
+  como "Descripción"/"Comentario" no se filtran así, para eso ya está el
+  buscador):
+  - **Órdenes:** Prenda, Talle, Cliente, Pedido (`window._orPrendaSel` /
+    `_orTalleSel` / `_orClienteSel` / `_orPedidoSel`; `window._orRedraw`
+    porque `draw()` es un closure de `viewOrdenes`).
+  - **Pedidos:** Cliente, Entrega (`_pedClienteSel`/`_pedEntregaSel`) —
+    se suman al filtro rápido Todos/Deben/A entregar que ya existía
+    (`.seg`), no lo reemplazan. Esta vista no tenía un `draw()` incremental
+    (se re-renderizaba entera con `render()` al tocar el `.seg`) — el
+    `onApply` de los dos filtros nuevos es `()=>render()`, mismo mecanismo.
+    `pedRedrawRow()` (ver el fix de "no se actualiza" más abajo) también se
+    actualizó para tener en cuenta estos dos Sets al decidir si una fila
+    sigue vigente después de editar un pedido desde el sheet.
+  - **Precios y costos:** Prenda, Talle (`_prPrendaSel`/`_prTalleSel`) —
+    `drawPrecios()` ya era global, no hizo falta un `_prRedraw`.
+  - **Contabilidad:** Cliente, Receptor (`_faClienteSel`/`_faReceptorSel`;
+    `window._faRedraw`).
+  - **Gastos:** Categoría, Proveedor (`_gaCatSel`/`_gaProvSel`;
+    `window._gaRedraw`) — el filtro se aplica antes de la rama mobile/
+    desktop de `draw()`, así que afecta a los dos por igual.
+  - **Egresos:** Pagado por, Proveedor, Moneda, Estado (`_egPagadoSel`/
+    `_egProvSel`/`_egMonedaSel`/`_egEstadoSel`; `window._egRedraw`) —
+    mismo criterio que Gastos (antes de la rama mobile/desktop).
+  - **Catálogo (Configuración):** Género, Categoría (`_cfgGeneroSel`/
+    `_cfgCatSel`; `window._cfgRedraw`) — Categoría es un array por prenda
+    (`p.categorias`), así que el filtro matchea si *alguna* de las
+    categorías de la prenda está marcada, no exige que coincidan todas.
+
+  **A propósito sin filtro:** Clientes y Proveedores. Ninguna de las dos
+  tiene una columna categórica distinta de la entidad misma (nombre/email/
+  teléfono son identificadores, no categorías) — filtrar "por cliente" en
+  la tabla de Clientes sería circular con el buscador que ya existe, y
+  Proveedores es una lista de 5 filas sin necesidad de filtro.
+
 - **Vender — arquitectura** (rediseño completo 2026-09-27/28, inspirado en
   Shopify POS; ver "Pendiente" al final de este bloque): dos UI enteramente
   distintas que comparten el mismo estado (`cart`, `venta`) y las mismas

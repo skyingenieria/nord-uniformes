@@ -743,12 +743,22 @@ async function viewOrdenes(v,force){
     window._orCatMap = Object.fromEntries((DATA.catalogo||[]).map(pr=>[pr.nombre,pr]));
     window._orQ = window._orQ||"";
     window._orSort = window._orSort||{field:"fecha",dir:-1};
+    window._orPrendaSel = window._orPrendaSel||new Set();
+    window._orClienteSel = window._orClienteSel||new Set();
+    window._orPedidoSel = window._orPedidoSel||new Set();
+    window._orTalleSel = window._orTalleSel||new Set();
     v.innerHTML=`
       <div class="view-title" style="display:flex;justify-content:space-between;align-items:center;gap:8px">
         <span>Órdenes</span>${exportBtnHtml("exportOrdenesExcel()")}
       </div>
       <p style="font-size:12.5px;color:var(--muted);margin-top:-8px">Detalle línea por línea de todo lo vendido (últimas 500). Talle, cantidad y descuento son editables directo; tocá el número de pedido para abrirlo.</p>
       <div class="search"><span class="mag">🔎</span><input id="or-q" placeholder="Buscar prenda, pedido o cliente…" value="${esc(window._orQ)}"></div>
+      <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openOrPrendaFilter()">Prenda<span id="or-prenda-badge"></span> ▾</button>
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openOrTalleFilter()">Talle<span id="or-talle-badge"></span> ▾</button>
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openOrClienteFilter()">Cliente<span id="or-cliente-badge"></span> ▾</button>
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openOrPedidoFilter()">Pedido<span id="or-pedido-badge"></span> ▾</button>
+      </div>
       <div class="table-wrap"><table class="pr-table" id="or-table">
         <thead><tr>
           <th data-field="fecha">Fecha</th>
@@ -768,7 +778,13 @@ async function viewOrdenes(v,force){
     const draw=()=>{
       const q=inp.value.trim().toLowerCase(); window._orQ=inp.value;
       const {field,dir}=window._orSort;
-      const list=(DATA.ordenes||[]).filter(o=>!q||`${o.nombre_prenda||""} ${o.pedidoNumero||""} ${o.clienteNombre||""}`.toLowerCase().includes(q)).sort((a,b)=>{
+      const prendaSel=window._orPrendaSel, clienteSel=window._orClienteSel, pedidoSel=window._orPedidoSel, talleSel=window._orTalleSel;
+      const list=(DATA.ordenes||[]).filter(o=>!q||`${o.nombre_prenda||""} ${o.pedidoNumero||""} ${o.clienteNombre||""}`.toLowerCase().includes(q))
+        .filter(o=>!prendaSel.size || prendaSel.has(o.nombre_prenda||"—"))
+        .filter(o=>!clienteSel.size || clienteSel.has(o.clienteNombre||"—"))
+        .filter(o=>!pedidoSel.size || pedidoSel.has(o.pedidoNumero||"—"))
+        .filter(o=>!talleSel.size || talleSel.has(String(o.talle||"—")))
+        .sort((a,b)=>{
         const av=a[field], bv=b[field];
         if(typeof av==="string"||typeof bv==="string") return String(av||"").localeCompare(String(bv||""),"es")*dir;
         return ((av??-Infinity)-(bv??-Infinity))*dir;
@@ -795,6 +811,8 @@ async function viewOrdenes(v,force){
       });
     };
     inp.oninput=draw;
+    window._orRedraw=draw;
+    mfUpdateBadges([["or-prenda","_orPrendaSel"],["or-talle","_orTalleSel"],["or-cliente","_orClienteSel"],["or-pedido","_orPedidoSel"]]);
     $("#or-table").querySelectorAll("th[data-field]").forEach(th=>{
       th.onclick=()=>{
         const f=th.dataset.field;
@@ -804,6 +822,23 @@ async function viewOrdenes(v,force){
     });
     draw();
   }catch(e){ errBox(v,e); }
+}
+function orApplied(){ window._orRedraw&&window._orRedraw(); mfUpdateBadges([["or-prenda","_orPrendaSel"],["or-talle","_orTalleSel"],["or-cliente","_orClienteSel"],["or-pedido","_orPedidoSel"]]); }
+function openOrPrendaFilter(){
+  const opts=[...new Set((DATA.ordenes||[]).map(o=>o.nombre_prenda||"—"))].sort((a,b)=>a.localeCompare(b,"es"));
+  openMultiFilter("_orPrendaSel","or-prenda-list","Filtrar por prenda",opts,orApplied);
+}
+function openOrTalleFilter(){
+  const opts=[...new Set((DATA.ordenes||[]).map(o=>String(o.talle||"—")))].sort((a,b)=>a.localeCompare(b,"es",{numeric:true}));
+  openMultiFilter("_orTalleSel","or-talle-list","Filtrar por talle",opts,orApplied);
+}
+function openOrClienteFilter(){
+  const opts=[...new Set((DATA.ordenes||[]).map(o=>o.clienteNombre||"—"))].sort((a,b)=>a.localeCompare(b,"es"));
+  openMultiFilter("_orClienteSel","or-cliente-list","Filtrar por cliente",opts,orApplied);
+}
+function openOrPedidoFilter(){
+  const opts=[...new Set((DATA.ordenes||[]).map(o=>o.pedidoNumero||"—"))].sort((a,b)=>b.localeCompare(a,undefined,{numeric:true}));
+  openMultiFilter("_orPedidoSel","or-pedido-list","Filtrar por pedido",opts,orApplied);
 }
 function orTalleSelectHtml(o){
   const prenda=window._orCatMap[o.nombre_prenda];
@@ -1340,6 +1375,40 @@ function mfCheckAll(listId, checked){
   const list=$("#"+listId); if(!list) return;
   list.querySelectorAll('input[type="checkbox"]').forEach(cb=>cb.checked=checked);
 }
+// Genérico (2026-12-06): Stock/Compras ya tenían un par openXxxFilter()/
+// xxxApplyFilter() escrito a mano por cada columna -- para el resto de las
+// tablas del ERP (Órdenes, Pedidos, Precios, Contabilidad, Gastos, Egresos,
+// Catálogo) se generaliza en una sola función en vez de escribir ~20 pares
+// más casi idénticos. `selKey` es el nombre de la variable global Set (ej.
+// "_orPrendaSel"), `listId` el id del <div class="mf-list">, `options` el
+// array de valores posibles, y `onApply` qué redibujar/actualizar al
+// confirmar. Stock/Compras se dejan como están (ya en producción, sin
+// necesidad de tocarlos).
+function openMultiFilter(selKey, listId, title, options, onApply){
+  const sel=window[selKey];
+  openCenterSheet(`<div class="grabber"></div><h3>${esc(title)}</h3><p class="sub">Marcá uno o varios -- sin nada marcado se muestran todos.</p>
+    <div style="display:flex;gap:8px;margin-bottom:10px">
+      <button type="button" class="btn ghost sm" style="width:auto" onclick="mfCheckAll('${listId}',true)">Marcar todos</button>
+      <button type="button" class="btn ghost sm" style="width:auto" onclick="mfCheckAll('${listId}',false)">Ninguno</button>
+    </div>
+    <div class="mf-list" id="${listId}">${options.map(o=>`<label class="mf-item"><input type="checkbox" value="${esc(o)}" ${sel.has(o)?"checked":""}> ${esc(o)}</label>`).join("")}</div>
+    <button type="button" class="btn" style="margin-top:14px" onclick="mfApply(${JSON.stringify(selKey)},${JSON.stringify(listId)})">Aplicar filtro</button>`);
+  window._mfOnApply=onApply;
+}
+function mfApply(selKey, listId){
+  window[selKey]=new Set([...document.querySelectorAll(`#${CSS.escape(listId)} input:checked`)].map(cb=>cb.value));
+  closeSheet();
+  if(window._mfOnApply) window._mfOnApply();
+}
+// Badge "(N)" genérico: busca #<idPrefix>-badge para cada filtro y lo llena
+// si el Set correspondiente tiene algo marcado. filters = [[idPrefix, selKey], ...]
+function mfUpdateBadges(filters){
+  filters.forEach(([idPrefix, selKey])=>{
+    const b=$("#"+idPrefix+"-badge"); if(!b) return;
+    const sel=window[selKey];
+    b.textContent = sel && sel.size ? ` (${sel.size})` : "";
+  });
+}
 function stkApplyTalleFilter(){
   window._stkTalleSel=new Set([...document.querySelectorAll("#stk-talle-list input:checked")].map(cb=>cb.value));
   closeSheet(); stkUpdateFilterBadges(); drawStock();
@@ -1376,23 +1445,44 @@ async function viewConfiguracion(v,force){
   try{
     if(force||!DATA.catalogo){ loading(v); await getCatalogo(true); }
     window._cfgQ = window._cfgQ||"";
+    window._cfgGeneroSel = window._cfgGeneroSel||new Set();
+    window._cfgCatSel = window._cfgCatSel||new Set();
     v.innerHTML = `
       <div class="view-title">Catálogo</div>
       <div class="section-h" style="margin-top:0">Prendas y talles</div>
       <button class="btn gold" style="margin-bottom:14px" onclick="openNuevaPrenda()">+ Nueva prenda</button>
       <div class="search"><span class="mag">🔎</span><input id="cfg-q" placeholder="Buscar prenda para editar…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(window._cfgQ)}"></div>
+      <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openCfgGeneroFilter()">Género<span id="cfg-genero-badge"></span> ▾</button>
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openCfgCatFilter()">Categoría<span id="cfg-cat-badge"></span> ▾</button>
+      </div>
       <div id="cfg-list"></div>`;
     const inp=$("#cfg-q");
     const draw=()=>{
       const q=inp.value.trim().toLowerCase(); window._cfgQ=inp.value;
-      const list=(DATA.catalogo||[]).filter(p=>p.nombre.toLowerCase().includes(q));
+      const generoSel=window._cfgGeneroSel, catSel=window._cfgCatSel;
+      const list=(DATA.catalogo||[]).filter(p=>p.nombre.toLowerCase().includes(q))
+        .filter(p=>!generoSel.size || generoSel.has(p.genero||"—"))
+        .filter(p=>!catSel.size || (p.categorias||[]).some(c=>catSel.has(c)));
       $("#cfg-list").innerHTML = list.length ? list.map(p=>`
         <div class="row" style="cursor:pointer;padding:10px 0" onclick='openPrenda(${JSON.stringify(p.id)})'>
           <div class="grow"><span class="name">${esc(p.nombre)}</span> <span style="color:var(--muted);font-size:12.5px;font-weight:600">· ${p.talles.length} talle${p.talles.length!==1?'s':''}</span></div>
           <span style="color:var(--dorado);font-size:20px">›</span></div>`).join("") : '<div class="empty">Sin resultados</div>';
     };
-    inp.oninput=draw; draw();
+    inp.oninput=draw;
+    window._cfgRedraw=draw;
+    mfUpdateBadges([["cfg-genero","_cfgGeneroSel"],["cfg-cat","_cfgCatSel"]]);
+    draw();
   }catch(e){ errBox(v,e); }
+}
+function cfgApplied(){ window._cfgRedraw&&window._cfgRedraw(); mfUpdateBadges([["cfg-genero","_cfgGeneroSel"],["cfg-cat","_cfgCatSel"]]); }
+function openCfgGeneroFilter(){
+  const opts=[...new Set((DATA.catalogo||[]).map(p=>p.genero||"—"))].sort((a,b)=>a.localeCompare(b,"es"));
+  openMultiFilter("_cfgGeneroSel","cfg-genero-list","Filtrar por género",opts,cfgApplied);
+}
+function openCfgCatFilter(){
+  const opts=[...new Set((DATA.catalogo||[]).flatMap(p=>p.categorias||[]))].sort((a,b)=>a.localeCompare(b,"es"));
+  openMultiFilter("_cfgCatSel","cfg-cat-list","Filtrar por categoría",opts,cfgApplied);
 }
 function openNuevaPrenda(){
   openSheet(`<div class="grabber"></div><h3>Nueva prenda</h3><p class="sub">Se crea sin talles — agregalos después desde la ficha</p>
@@ -2124,10 +2214,14 @@ async function viewPedidos(v,force){
   try{
     if(force||!DATA.pedidos){ loading(v); await getPedidos(true); }
     window._pedFilter = window._pedFilter||"todos";
+    window._pedClienteSel = window._pedClienteSel||new Set();
+    window._pedEntregaSel = window._pedEntregaSel||new Set();
     const f=window._pedFilter;
     let list=DATA.pedidos;
     if(f==="debe") list=list.filter(p=>Number(p.saldo)>0.5);
     else if(f==="entregar") list=list.filter(p=>!isEnt(p.estado_envio));
+    list=list.filter(p=>!window._pedClienteSel.size || window._pedClienteSel.has(p.clienteNombre||"—"));
+    list=list.filter(p=>!window._pedEntregaSel.size || window._pedEntregaSel.has(p.estado_envio||"Sin entregar"));
     v.innerHTML=`
       <div style="display:flex;justify-content:flex-end;margin-bottom:10px">${exportBtnHtml("exportPedidosExcel()")}</div>
       <div class="seg">
@@ -2135,12 +2229,25 @@ async function viewPedidos(v,force){
         <button class="${f==='debe'?'on':''}" onclick="window._pedFilter='debe';render()">Deben</button>
         <button class="${f==='entregar'?'on':''}" onclick="window._pedFilter='entregar';render()">A entregar</button>
       </div>
+      <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openPedClienteFilter()">Cliente<span id="ped-cliente-badge"></span> ▾</button>
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openPedEntregaFilter()">Entrega<span id="ped-entrega-badge"></span> ▾</button>
+      </div>
       ${list.length?`<div class="table-wrap"><table class="pr-table"><thead><tr>
           <th>Pedido</th><th>Cliente</th><th>Prendas</th><th>Total</th><th>Estado</th><th>Entrega</th><th>Factura</th>
         </tr></thead><tbody>
         ${list.map(p=>pedRowHtml(p)).join("")}
         </tbody></table></div>`:'<div class="empty">No hay pedidos acá</div>'}`;
+    mfUpdateBadges([["ped-cliente","_pedClienteSel"],["ped-entrega","_pedEntregaSel"]]);
   }catch(e){ errBox(v,e); }
+}
+function openPedClienteFilter(){
+  const opts=[...new Set((DATA.pedidos||[]).map(p=>p.clienteNombre||"—"))].sort((a,b)=>a.localeCompare(b,"es"));
+  openMultiFilter("_pedClienteSel","ped-cliente-list","Filtrar por cliente",opts,()=>render());
+}
+function openPedEntregaFilter(){
+  const opts=[...new Set((DATA.pedidos||[]).map(p=>p.estado_envio||"Sin entregar"))].sort((a,b)=>a.localeCompare(b,"es"));
+  openMultiFilter("_pedEntregaSel","ped-entrega-list","Filtrar por entrega",opts,()=>render());
 }
 function pedRowHtml(p){
   return `<tr id="ped-row-${p.id}" onclick='openPedido(${JSON.stringify(p.id)})'>
@@ -2163,7 +2270,11 @@ function pedRowHtml(p){
 function pedRedrawRow(p){
   const row=$("#ped-row-"+p.id); if(!row) return;
   const f=window._pedFilter||"todos";
-  const matches = f==="todos" || (f==="debe"&&Number(p.saldo)>0.5) || (f==="entregar"&&!isEnt(p.estado_envio));
+  const clienteSel=window._pedClienteSel, entregaSel=window._pedEntregaSel;
+  const matchesSeg = f==="todos" || (f==="debe"&&Number(p.saldo)>0.5) || (f==="entregar"&&!isEnt(p.estado_envio));
+  const matchesCliente = !clienteSel || !clienteSel.size || clienteSel.has(p.clienteNombre||"—");
+  const matchesEntrega = !entregaSel || !entregaSel.size || entregaSel.has(p.estado_envio||"Sin entregar");
+  const matches = matchesSeg && matchesCliente && matchesEntrega;
   if(!matches){ row.remove(); return; }
   row.outerHTML=pedRowHtml(p);
 }
@@ -3321,6 +3432,8 @@ async function viewPrecios(v,force){
     if(force||!DATA.preciosCostos){ loading(v); await getPreciosCostos(true); }
     window._prQ = window._prQ||"";
     window._prSort = window._prSort||{field:"nombre",dir:1};
+    window._prPrendaSel = window._prPrendaSel||new Set();
+    window._prTalleSel = window._prTalleSel||new Set();
     v.innerHTML=`
       <div class="view-title" style="display:flex;justify-content:space-between;align-items:center;gap:8px">
         <span>Precios y costos</span>${exportBtnHtml("exportPreciosExcel()")}
@@ -3336,6 +3449,10 @@ async function viewPrecios(v,force){
         </div>
       </div>
       <div class="search"><span class="mag">🔎</span><input id="pr-q" placeholder="Buscar prenda…" value="${esc(window._prQ)}"></div>
+      <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openPrPrendaFilter()">Prenda<span id="pr-prenda-badge"></span> ▾</button>
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openPrTalleFilter()">Talle<span id="pr-talle-badge"></span> ▾</button>
+      </div>
       <div class="table-wrap"><table class="pr-table static" id="pr-table">
         <thead><tr>
           <th><input type="checkbox" id="pr-check-all" onchange="prCheckAll(this.checked)"></th>
@@ -3357,8 +3474,17 @@ async function viewPrecios(v,force){
         drawPrecios();
       };
     });
+    mfUpdateBadges([["pr-prenda","_prPrendaSel"],["pr-talle","_prTalleSel"]]);
     drawPrecios();
   }catch(e){ errBox(v,e); }
+}
+function openPrPrendaFilter(){
+  const opts=[...new Set((DATA.preciosCostos||[]).map(r=>r.nombre))].sort((a,b)=>a.localeCompare(b,"es"));
+  openMultiFilter("_prPrendaSel","pr-prenda-list","Filtrar por prenda",opts,()=>{ mfUpdateBadges([["pr-prenda","_prPrendaSel"],["pr-talle","_prTalleSel"]]); drawPrecios(); });
+}
+function openPrTalleFilter(){
+  const opts=[...new Set((DATA.preciosCostos||[]).map(r=>String(r.talle)))].sort((a,b)=>a.localeCompare(b,"es",{numeric:true}));
+  openMultiFilter("_prTalleSel","pr-talle-list","Filtrar por talle",opts,()=>{ mfUpdateBadges([["pr-prenda","_prPrendaSel"],["pr-talle","_prTalleSel"]]); drawPrecios(); });
 }
 function prRowHtml(r){
   return `<tr id="pr-row-${r.talleId}">
@@ -3374,7 +3500,11 @@ function drawPrecios(){
   const inp=$("#pr-q"); if(!inp) return;
   const q=inp.value.trim().toLowerCase(); window._prQ=inp.value;
   const {field,dir}=window._prSort;
-  const list=(DATA.preciosCostos||[]).filter(r=>r.nombre.toLowerCase().includes(q)).sort((a,b)=>{
+  const prendaSel=window._prPrendaSel, talleSel=window._prTalleSel;
+  const list=(DATA.preciosCostos||[]).filter(r=>r.nombre.toLowerCase().includes(q))
+    .filter(r=>!prendaSel.size || prendaSel.has(r.nombre))
+    .filter(r=>!talleSel.size || talleSel.has(String(r.talle)))
+    .sort((a,b)=>{
     const av=a[field], bv=b[field];
     if(typeof av==="string"||typeof bv==="string") return String(av||"").localeCompare(String(bv||""),"es")*dir;
     return ((av??-Infinity)-(bv??-Infinity))*dir;
@@ -3571,6 +3701,8 @@ async function viewContabilidad(v,force){
     if(force||!DATA.facturas){ loading(v); await getFacturas(true); }
     window._faQ = window._faQ||"";
     window._faSort = window._faSort||{field:"fecha",dir:-1};
+    window._faClienteSel = window._faClienteSel||new Set();
+    window._faReceptorSel = window._faReceptorSel||new Set();
     const list0=DATA.facturas||[];
     const totalFacturado=list0.reduce((s,f)=>s+(Number(f.importe)||0),0);
     const hoy=new Date(); const ym=hoy.toISOString().slice(0,7);
@@ -3599,6 +3731,10 @@ async function viewContabilidad(v,force){
       <div class="section-h">Detalle de facturas</div>
       <p style="font-size:12.5px;color:var(--muted);margin-top:-6px">${list0.length} factura${list0.length!==1?"s":""} emitida${list0.length!==1?"s":""}. Tocá los encabezados para ordenar.</p>
       <div class="search"><span class="mag">🔎</span><input id="fa-q" placeholder="Buscar cliente o N° de pedido…" value="${esc(window._faQ)}"></div>
+      <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openFaClienteFilter()">Cliente<span id="fa-cliente-badge"></span> ▾</button>
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openFaReceptorFilter()">Receptor<span id="fa-receptor-badge"></span> ▾</button>
+      </div>
       <div class="table-wrap"><table class="pr-table static" id="fa-table">
         <thead><tr>
           <th data-field="fecha">Fecha</th>
@@ -3615,7 +3751,11 @@ async function viewContabilidad(v,force){
     const draw=()=>{
       const q=inp.value.trim().toLowerCase(); window._faQ=inp.value;
       const {field,dir}=window._faSort;
-      const list=(DATA.facturas||[]).filter(f=>!q||`${f.clienteNombre||""} ${f.pedidoNumero||""}`.toLowerCase().includes(q)).sort((a,b)=>{
+      const clienteSel=window._faClienteSel, receptorSel=window._faReceptorSel;
+      const list=(DATA.facturas||[]).filter(f=>!q||`${f.clienteNombre||""} ${f.pedidoNumero||""}`.toLowerCase().includes(q))
+        .filter(f=>!clienteSel.size || clienteSel.has(f.clienteNombre||"—"))
+        .filter(f=>!receptorSel.size || receptorSel.has(f.tipo_receptor||"—"))
+        .sort((a,b)=>{
         const av=a[field], bv=b[field];
         if(typeof av==="string"||typeof bv==="string") return String(av||"").localeCompare(String(bv||""),"es")*dir;
         return ((av??-Infinity)-(bv??-Infinity))*dir;
@@ -3632,6 +3772,8 @@ async function viewContabilidad(v,force){
       });
     };
     inp.oninput=draw;
+    window._faRedraw=draw;
+    mfUpdateBadges([["fa-cliente","_faClienteSel"],["fa-receptor","_faReceptorSel"]]);
     $("#fa-table").querySelectorAll("th").forEach(th=>{
       th.onclick=()=>{
         const f=th.dataset.field;
@@ -3641,6 +3783,15 @@ async function viewContabilidad(v,force){
     });
     draw();
   }catch(e){ errBox(v,e); }
+}
+function faApplied(){ window._faRedraw&&window._faRedraw(); mfUpdateBadges([["fa-cliente","_faClienteSel"],["fa-receptor","_faReceptorSel"]]); }
+function openFaClienteFilter(){
+  const opts=[...new Set((DATA.facturas||[]).map(f=>f.clienteNombre||"—"))].sort((a,b)=>a.localeCompare(b,"es"));
+  openMultiFilter("_faClienteSel","fa-cliente-list","Filtrar por cliente",opts,faApplied);
+}
+function openFaReceptorFilter(){
+  const opts=[...new Set((DATA.facturas||[]).map(f=>f.tipo_receptor||"—"))].sort((a,b)=>a.localeCompare(b,"es"));
+  openMultiFilter("_faReceptorSel","fa-receptor-list","Filtrar por receptor",opts,faApplied);
 }
 
 // ─────────────────────────────────────────────────────────────── GASTOS
@@ -3656,6 +3807,8 @@ async function viewGastos(v,force){
     if(force||!DATA.gastos){ loading(v); await getGastos(true); }
     window._gaQ = window._gaQ||"";
     window._gaSort = window._gaSort||{field:"fecha",dir:-1};
+    window._gaCatSel = window._gaCatSel||new Set();
+    window._gaProvSel = window._gaProvSel||new Set();
     const list0=DATA.gastos||[];
     const totalHist=list0.reduce((s,g)=>s+(Number(g.monto)||0),0);
     const ym=todayISO().slice(0,7);
@@ -3683,6 +3836,10 @@ async function viewGastos(v,force){
       </div>
       <p style="font-size:12.5px;color:var(--muted);margin-top:-6px">${list0.length} gasto${list0.length!==1?"s":""} registrado${list0.length!==1?"s":""}.${mobile?" Tocá un gasto para editarlo.":" Todas las celdas son editables."}</p>
       <div class="search"><span class="mag">🔎</span><input id="ga-q" placeholder="Buscar categoría, proveedor o descripción…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(window._gaQ)}"></div>
+      <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openGaCatFilter()">Categoría<span id="ga-cat-badge"></span> ▾</button>
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openGaProvFilter()">Proveedor<span id="ga-prov-badge"></span> ▾</button>
+      </div>
       ${mobile ? `<div class="vm-list" id="ga-list"></div>` : `
       <div class="table-wrap"><table class="pr-table" id="ga-table">
         <colgroup><col style="width:11%"><col style="width:16%"><col style="width:11%"><col style="width:17%"><col style="width:39%"><col style="width:6%"></colgroup>
@@ -3700,7 +3857,11 @@ async function viewGastos(v,force){
     const draw=()=>{
       const q=inp.value.trim().toLowerCase(); window._gaQ=inp.value;
       const {field,dir}=window._gaSort;
-      const list=(DATA.gastos||[]).filter(g=>!q||`${g.categoria||""} ${g.proveedor||""} ${g.descripcion||""}`.toLowerCase().includes(q)).sort((a,b)=>{
+      const catSel=window._gaCatSel, provSel=window._gaProvSel;
+      const list=(DATA.gastos||[]).filter(g=>!q||`${g.categoria||""} ${g.proveedor||""} ${g.descripcion||""}`.toLowerCase().includes(q))
+        .filter(g=>!catSel.size || catSel.has(g.categoria||"—"))
+        .filter(g=>!provSel.size || provSel.has(g.proveedor||"Sin especificar"))
+        .sort((a,b)=>{
         const av=a[field], bv=b[field];
         if(typeof av==="string"||typeof bv==="string") return String(av||"").localeCompare(String(bv||""),"es")*dir;
         return ((av??-Infinity)-(bv??-Infinity))*dir;
@@ -3719,6 +3880,8 @@ async function viewGastos(v,force){
       });
     };
     inp.oninput=draw;
+    window._gaRedraw=draw;
+    mfUpdateBadges([["ga-cat","_gaCatSel"],["ga-prov","_gaProvSel"]]);
     if(!mobile){
       $("#ga-table").querySelectorAll("th[data-field]").forEach(th=>{
         th.onclick=()=>{
@@ -3730,6 +3893,15 @@ async function viewGastos(v,force){
     }
     draw();
   }catch(e){ errBox(v,e); }
+}
+function gaApplied(){ window._gaRedraw&&window._gaRedraw(); mfUpdateBadges([["ga-cat","_gaCatSel"],["ga-prov","_gaProvSel"]]); }
+function openGaCatFilter(){
+  const opts=[...new Set((DATA.gastos||[]).map(g=>g.categoria||"—"))].sort((a,b)=>a.localeCompare(b,"es"));
+  openMultiFilter("_gaCatSel","ga-cat-list","Filtrar por categoría",opts,gaApplied);
+}
+function openGaProvFilter(){
+  const opts=[...new Set((DATA.gastos||[]).map(g=>g.proveedor||"Sin especificar"))].sort((a,b)=>a.localeCompare(b,"es"));
+  openMultiFilter("_gaProvSel","ga-prov-list","Filtrar por proveedor",opts,gaApplied);
 }
 function gaDisplay(g,field){
   if(field==="monto") return fmt(g.monto);
@@ -3885,6 +4057,10 @@ async function viewEgresos(v,force){
     if(force||!DATA.egresos){ loading(v); await getEgresos(true); }
     window._egQ = window._egQ||"";
     window._egSort = window._egSort||{field:"fecha",dir:-1};
+    window._egPagadoSel = window._egPagadoSel||new Set();
+    window._egProvSel = window._egProvSel||new Set();
+    window._egMonedaSel = window._egMonedaSel||new Set();
+    window._egEstadoSel = window._egEstadoSel||new Set();
     const list0=DATA.egresos||[];
     const mobile=isMobileVender();
     v.innerHTML=`
@@ -3906,6 +4082,12 @@ async function viewEgresos(v,force){
       </div>
       <p style="font-size:12.5px;color:var(--muted);margin-top:-6px">${list0.length} egreso${list0.length!==1?"s":""} registrado${list0.length!==1?"s":""}.${mobile?" Tocá un egreso para editarlo.":" Todas las celdas son editables."}</p>
       <div class="search"><span class="mag">🔎</span><input id="eg-q" placeholder="Buscar proveedor, compra o comentario…" value="${esc(window._egQ)}"></div>
+      <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openEgPagadoFilter()">Pagado por<span id="eg-pagado-badge"></span> ▾</button>
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openEgProvFilter()">Proveedor<span id="eg-prov-badge"></span> ▾</button>
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openEgMonedaFilter()">Moneda<span id="eg-moneda-badge"></span> ▾</button>
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openEgEstadoFilter()">Estado<span id="eg-estado-badge"></span> ▾</button>
+      </div>
       ${mobile ? `<div class="vm-list" id="eg-list"></div>` : `
       <div class="table-wrap"><table class="pr-table" id="eg-table">
         <colgroup><col style="width:9%"><col style="width:12%"><col style="width:13%"><col style="width:9%"><col style="width:7%"><col style="width:9%"><col style="width:10%"><col style="width:26%"><col style="width:5%"></colgroup>
@@ -3926,7 +4108,13 @@ async function viewEgresos(v,force){
     const draw=()=>{
       const q=inp.value.trim().toLowerCase(); window._egQ=inp.value;
       const {field,dir}=window._egSort;
-      const list=(DATA.egresos||[]).filter(g=>!q||`${g.pagado_por||""} ${g.proveedor||""} ${g.compra_ref||""} ${g.comentario||""}`.toLowerCase().includes(q)).sort((a,b)=>{
+      const pagadoSel=window._egPagadoSel, provSel=window._egProvSel, monedaSel=window._egMonedaSel, estadoSel=window._egEstadoSel;
+      const list=(DATA.egresos||[]).filter(g=>!q||`${g.pagado_por||""} ${g.proveedor||""} ${g.compra_ref||""} ${g.comentario||""}`.toLowerCase().includes(q))
+        .filter(g=>!pagadoSel.size || pagadoSel.has(g.pagado_por||"—"))
+        .filter(g=>!provSel.size || provSel.has(g.proveedor||"Sin especificar"))
+        .filter(g=>!monedaSel.size || monedaSel.has(g.moneda||"—"))
+        .filter(g=>!estadoSel.size || estadoSel.has(g.estado||"Sin especificar"))
+        .sort((a,b)=>{
         const av=a[field], bv=b[field];
         if(typeof av==="string"||typeof bv==="string") return String(av||"").localeCompare(String(bv||""),"es")*dir;
         return ((av??-Infinity)-(bv??-Infinity))*dir;
@@ -3945,6 +4133,8 @@ async function viewEgresos(v,force){
       });
     };
     inp.oninput=draw;
+    window._egRedraw=draw;
+    mfUpdateBadges([["eg-pagado","_egPagadoSel"],["eg-prov","_egProvSel"],["eg-moneda","_egMonedaSel"],["eg-estado","_egEstadoSel"]]);
     if(!mobile){
       $("#eg-table").querySelectorAll("th[data-field]").forEach(th=>{
         th.onclick=()=>{
@@ -3956,6 +4146,23 @@ async function viewEgresos(v,force){
     }
     draw();
   }catch(e){ errBox(v,e); }
+}
+function egApplied(){ window._egRedraw&&window._egRedraw(); mfUpdateBadges([["eg-pagado","_egPagadoSel"],["eg-prov","_egProvSel"],["eg-moneda","_egMonedaSel"],["eg-estado","_egEstadoSel"]]); }
+function openEgPagadoFilter(){
+  const opts=[...new Set((DATA.egresos||[]).map(g=>g.pagado_por||"—"))].sort((a,b)=>a.localeCompare(b,"es"));
+  openMultiFilter("_egPagadoSel","eg-pagado-list","Filtrar por pagado por",opts,egApplied);
+}
+function openEgProvFilter(){
+  const opts=[...new Set((DATA.egresos||[]).map(g=>g.proveedor||"Sin especificar"))].sort((a,b)=>a.localeCompare(b,"es"));
+  openMultiFilter("_egProvSel","eg-prov-list","Filtrar por proveedor",opts,egApplied);
+}
+function openEgMonedaFilter(){
+  const opts=[...new Set((DATA.egresos||[]).map(g=>g.moneda||"—"))].sort((a,b)=>a.localeCompare(b,"es"));
+  openMultiFilter("_egMonedaSel","eg-moneda-list","Filtrar por moneda",opts,egApplied);
+}
+function openEgEstadoFilter(){
+  const opts=[...new Set((DATA.egresos||[]).map(g=>g.estado||"Sin especificar"))].sort((a,b)=>a.localeCompare(b,"es"));
+  openMultiFilter("_egEstadoSel","eg-estado-list","Filtrar por estado",opts,egApplied);
 }
 function egDisplay(g,field){
   if(field==="monto_total") return fmt(g.monto_total);
