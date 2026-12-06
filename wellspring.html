@@ -25,13 +25,13 @@
   <meta property="og:type" content="website">
   <meta property="og:title" content="NORD Uniformes — Wellspring Pilar">
   <meta property="og:description" content="Catálogo de uniformes escolares Wellspring Pilar. Consultá stock, elegí talle y comprá online.">
-  <meta property="og:image" content="https://www.norduniformes.com.ar/images/Chomba_blanca_1.png">
+  <meta property="og:image" content="https://www.norduniformes.com.ar/images/Chomba_blanca_1.webp">
   <meta property="og:url" content="https://www.norduniformes.com.ar/wellspring">
   <meta property="og:locale" content="es_AR">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="NORD Uniformes — Wellspring Pilar">
   <meta name="twitter:description" content="Catálogo de uniformes escolares Wellspring Pilar. Consultá stock, elegí talle y comprá online.">
-  <meta name="twitter:image" content="https://www.norduniformes.com.ar/images/Chomba_blanca_1.png">
+  <meta name="twitter:image" content="https://www.norduniformes.com.ar/images/Chomba_blanca_1.webp">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='16' fill='%230F172E'/><text x='16' y='14' dominant-baseline='central' text-anchor='middle' font-family='system-ui,sans-serif' font-weight='900' font-size='20' fill='white'>N</text></svg>">
   <script type="application/ld+json">
   {
@@ -1662,7 +1662,7 @@
 
 <div class="catalog-header">
   <div style="display:flex;align-items:center;justify-content:center;gap:clamp(14px,3vw,28px);margin-bottom:14px;">
-    <img src="/images/logo_wellspring_2.png" alt="Wellspring" style="height:clamp(72px,12vw,120px);filter:brightness(0) invert(1);opacity:.85;flex-shrink:0;">
+    <img src="/images/logo_wellspring_2.webp" alt="Wellspring" style="height:clamp(72px,12vw,120px);filter:brightness(0) invert(1);opacity:.85;flex-shrink:0;">
     <h1 class="catalog-school-title" style="margin-bottom:0;">WELLSPRING</h1>
   </div>
   <p class="catalog-subtitle">Seleccioná tu talle, pagá tu pedido por transferencia y coordinamos la entrega por WhatsApp.</p>
@@ -1885,7 +1885,7 @@
     <!-- Columna izquierda: imagen + thumbnails -->
     <div class="modal-image-section">
       <div class="modal-image-main">
-        <img id="modal-product-image" src="" alt="Producto" style="display:none;" />
+        <img id="modal-product-image" src="" alt="Producto" style="display:none;" decoding="async" />
         <div class="modal-image-placeholder" id="modal-img-placeholder">📷</div>
         <button class="carousel-arrow left" id="prev-btn" onclick="prevImage()" style="display:none;">❮</button>
         <button class="carousel-arrow right" id="next-btn" onclick="nextImage()" style="display:none;">❯</button>
@@ -2052,8 +2052,8 @@
       const foto2Raw = (p.fotos && p.fotos[1]) || "";
       const foto2 = foto2Raw ? toDirectImageUrl(foto2Raw) : "";
       const imgHtml = foto1
-        ? `<img class="foto-1" src="${esc(foto1)}" alt="${esc(p.nombre)}" loading="lazy">
-           ${foto2 ? `<img class="foto-2" src="${esc(foto2)}" alt="${esc(p.nombre)} - foto 2" loading="lazy">` : ""}`
+        ? `<img class="foto-1" src="${esc(foto1)}" alt="${esc(p.nombre)}" loading="lazy" decoding="async">
+           ${foto2 ? `<img class="foto-2" src="${esc(foto2)}" alt="${esc(p.nombre)} - foto 2" loading="lazy" decoding="async">` : ""}`
         : `<div class="product-img-placeholder">
             <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
             <span>Foto próximamente</span>
@@ -2462,7 +2462,7 @@
     if (multiPhoto) {
       thumbsEl.style.display = "flex";
       thumbsEl.innerHTML = modalTalleImages.map((url, i) =>
-        `<img class="modal-thumb${i === 0 ? " active" : ""}" src="${url}" alt="Foto ${i+1}" onclick="goToImage(${i})">`
+        `<img class="modal-thumb${i === 0 ? " active" : ""}" src="${url}" alt="Foto ${i+1}" loading="lazy" decoding="async" onclick="goToImage(${i})">`
       ).join("");
     } else {
       thumbsEl.style.display = "none";
@@ -2503,26 +2503,26 @@
 
     // Mapa de palabras clave → imagen de guía (más específicos primero)
     const guiaImgMap = [
-      { keys: ["hockey"],                                    img: "/images/Camiseta_hockey_talles.png" },
-      { keys: ["rugby"],                                     img: "/images/Camiseta_rugby_talles.png" },
-      { keys: ["campera polar","polar"],                     img: "/images/Campera_polar_talles.png" },
-      { keys: ["campera"],                                   img: "/images/Campera_deportiva_talles.png" },
-      { keys: ["pantalon sarga gris mujer","pantalón sarga gris mujer","pantalon gris mujer","pantalón gris mujer"], img: "/images/Pantalon_gris_mujer_talles.png" },
-      { keys: ["pantalon gris sarga","pantalón gris sarga","pantalon sarga gris","pantalón sarga gris","pantalon gris","pantalón gris"], img: "/images/Pantalon_gris_varon_talles.png" },
-      { keys: ["bermuda","bermuda gris"],                    img: "/images/Bermuda_gris_talles.png" },
-      { keys: ["pantalon","pantalón"],                       img: "/images/Pantalon_deportivo_talles.png" },
-      { keys: ["pollera kilt","kilt"],                       img: "/images/Pollera_kilt_talles.png" },
-      { keys: ["pollera deportiva","pollera"],               img: "/images/Pollera_deportiva_talles.png" },
-      { keys: ["remera"],                                    img: "/images/Remera_deportiva_talles.png" },
-      { keys: ["short"],                                     img: "/images/Short_talles.png" },
-      { keys: ["sweater"],                                   img: "/images/Sweater_talles.png" },
-      { keys: ["chomba"],                                    img: "/images/Chomba_blanca_talles.png" },
-      { keys: ["blusa"],                                     img: "/images/Blusa_talles.png" },
-      { keys: ["can can infantil","cancan infantil"],         img: "/images/MediasCanCan_Infantil_Algodón_talles.png" },
-      { keys: ["can can","cancan"],                           img: "/images/MediasCanCan_Algodón_talles.png" },
-      { keys: ["3/4 verde","3/4verde","34 verde","34verde","medias verdes"], img: "/images/Medias_34Verdes_Talles.png" },
+      { keys: ["hockey"],                                    img: "/images/Camiseta_hockey_talles.webp" },
+      { keys: ["rugby"],                                     img: "/images/Camiseta_rugby_talles.webp" },
+      { keys: ["campera polar","polar"],                     img: "/images/Campera_polar_talles.webp" },
+      { keys: ["campera"],                                   img: "/images/Campera_deportiva_talles.webp" },
+      { keys: ["pantalon sarga gris mujer","pantalón sarga gris mujer","pantalon gris mujer","pantalón gris mujer"], img: "/images/Pantalon_gris_mujer_talles.webp" },
+      { keys: ["pantalon gris sarga","pantalón gris sarga","pantalon sarga gris","pantalón sarga gris","pantalon gris","pantalón gris"], img: "/images/Pantalon_gris_varon_talles.webp" },
+      { keys: ["bermuda","bermuda gris"],                    img: "/images/Bermuda_gris_talles.webp" },
+      { keys: ["pantalon","pantalón"],                       img: "/images/Pantalon_deportivo_talles.webp" },
+      { keys: ["pollera kilt","kilt"],                       img: "/images/Pollera_kilt_talles.webp" },
+      { keys: ["pollera deportiva","pollera"],               img: "/images/Pollera_deportiva_talles.webp" },
+      { keys: ["remera"],                                    img: "/images/Remera_deportiva_talles.webp" },
+      { keys: ["short"],                                     img: "/images/Short_talles.webp" },
+      { keys: ["sweater"],                                   img: "/images/Sweater_talles.webp" },
+      { keys: ["chomba"],                                    img: "/images/Chomba_blanca_talles.webp" },
+      { keys: ["blusa"],                                     img: "/images/Blusa_talles.webp" },
+      { keys: ["can can infantil","cancan infantil"],         img: "/images/MediasCanCan_Infantil_Algodón_talles.webp" },
+      { keys: ["can can","cancan"],                           img: "/images/MediasCanCan_Algodón_talles.webp" },
+      { keys: ["3/4 verde","3/4verde","34 verde","34verde","medias verdes"], img: "/images/Medias_34Verdes_Talles.webp" },
       { keys: ["mora ultra","mora opaca"],                    img: null },
-      { keys: ["medias"],                                     img: "/images/Medias_deportivas_talles.png" },
+      { keys: ["medias"],                                     img: "/images/Medias_deportivas_talles.webp" },
     ];
     const nombreLower = product.nombre.toLowerCase();
     const guiaImg = guiaImgMap.find(({ keys }) =>
@@ -2533,7 +2533,7 @@
     const guideTable = document.getElementById("guide-table");
 
     if (guiaImg) {
-      guideTable.innerHTML = `<tr><td style="padding:0"><img src="${esc(guiaImg)}" alt="Guía de talles ${esc(product.nombre)}" style="width:100%;border-radius:8px;display:block;"></td></tr>`;
+      guideTable.innerHTML = `<tr><td style="padding:0"><img src="${esc(guiaImg)}" alt="Guía de talles ${esc(product.nombre)}" style="width:100%;border-radius:8px;display:block;" loading="lazy" decoding="async"></td></tr>`;
       guideBtn.style.display = "block";
     } else {
       guideBtn.style.display = "none";

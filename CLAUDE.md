@@ -253,6 +253,15 @@ factura), Catálogo (alta de prendas/talles).
   vacío muestra un toast ("No hay datos para exportar") en vez de generar
   un Excel vacío.
 
+- **Compras — color de estado** (2026-12-06, a pedido de Flor): el
+  `<select>` de Estado (Pedido/Señado/Entregado/Falta Bordado) tenía
+  fondo blanco siempre, sin distinguir de un vistazo en qué está cada
+  compra. Ahora tiene fondo de color tipo chip (`coEstadoClass()`): rojo
+  = Pedido (nada hecho todavía), amarillo = Señado/Falta Bordado (en
+  curso), verde = Entregado. El color se recalcula también al cambiar el
+  valor (`coChangeEstado` recibe el `<select>` y le actualiza la clase),
+  no sólo al cargar la fila.
+
 - **Home de mobile + bottom bar** (rediseño 2026-09-28, estilo Shopify POS —
   ver "Vender — arquitectura" abajo para el antecedente): en pantallas
   chicas la pestaña "Inicio" dejó de mostrar el Dashboard y ahora es una
@@ -285,6 +294,17 @@ factura), Catálogo (alta de prendas/talles).
   nueva). Sólo lectura (no se edita desde acá, para eso sigue Configuración/
   Precios) — `openPrendaStock` (el sheet de detalle por prenda) se borró,
   ya no hace falta.
+  **Ajuste 2026-12-06** (a pedido de Flor: "quiero poder filtrar con más
+  de un elemento como lo hacen las tablas de Excel y Gsheets"): los
+  filtros de Talle y Cantidad dejaron de ser un `<select>` de una sola
+  opción — ahora son botones (`openStkTalleFilter`/`openStkCantFilter`)
+  que abren una lista de checkboxes en un `openCenterSheet` (marcar varios
+  a la vez, igual que el filtro de columna de Excel/Sheets; sin nada
+  marcado = sin filtrar esa columna). Estado en `window._stkTalleSel`/
+  `window._stkCantSel` (`Set`, vacío = todos), con un badge "(N)" en el
+  botón cuando hay algo marcado (`stkUpdateFilterBadges`). `mfCheckAll` es
+  el helper genérico de "marcar/desmarcar todos" de la lista, reusable si
+  se agrega otro filtro multi-selección más adelante.
 
 - **Vender — arquitectura** (rediseño completo 2026-09-27/28, inspirado en
   Shopify POS; ver "Pendiente" al final de este bloque): dos UI enteramente
@@ -419,6 +439,21 @@ factura), Catálogo (alta de prendas/talles).
     pago del pedido si hubo pagos parciales con medios distintos) viene
     preseleccionado con la forma de pago del pedido en vez de arrancar
     siempre en "Tarjeta (Nave)".
+  **Fix 2026-12-06** (Flor: "cuando edito y pongo que se entregó, después
+  no aparece el detalle de entregado — como si hiciera falta recargar la
+  página"): `savePago`/`saveEntrega`/`oiRecalcTotals`/`oiEditFormaPago`/
+  `guardarNotaPedido` mutaban el pedido en memoria y después hacían
+  `DATA.pedidos=null` (para forzar un refetch en la próxima visita a la
+  pestaña) pero **nunca redibujaban la fila de la lista de Pedidos que
+  seguía de fondo, detrás del sheet** — por eso se veía desactualizada
+  hasta recargar o cambiar de pestaña e volver. Se agregó `pedRowHtml(p)`
+  (template de una fila, reusable) y `pedRedrawRow(p)` (busca la fila por
+  `#ped-row-<id>`, la redibuja con el dato ya mutado en memoria — sin
+  volver a pedir nada al server — y si el pedido ya no matchea el filtro
+  activo tipo "A entregar" la saca de la lista en vez de dejarla
+  desactualizada) y se llama desde los cinco lugares de arriba en vez de
+  vaciar `DATA.pedidos` (que de paso descartaba datos buenos sin
+  necesidad: el pedido ya estaba al día en memoria).
 - **Pendiente (a futuro, sesión aparte):** Flor pidió eventualmente llevar
   más de la arquitectura de `gestion.html` a un estilo más parecido a
   Shopify POS — la Home de mobile, Vender y la edición de pedidos ya se
@@ -574,9 +609,49 @@ borrar de Vercel el día que se confirme que nada la necesita, no es urgente.
 ## Imágenes de productos
 
 - Viven en `/images/` dentro del repo.
-- Las rutas en el Sheet son del tipo `/images/NombreArchivo.png`.
-- Al agregar una imagen nueva: comprimirla primero (usar `sharp`) y commitearla al repo.
+- Las rutas en 001_prendas.foto1/foto2 son del tipo `/images/NombreArchivo.webp`
+  (ver migración a WebP abajo — antes eran `.png`).
+- Al agregar una imagen nueva: comprimirla primero (ver receta de
+  `scripts/optimize-images.js` abajo — WebP, no PNG) y commitearla al repo.
 - Las fotos de referencia originales están en Google Drive: `G:\.shortcut-targets-by-id\1Z3qJKl0VSrF144Z_IEh6PLtTPkRYPRsi\NORD UNIFORMES\Wellspring Pilar\Marketing\Página Web Wellspring\images\`
+
+### Migración a WebP (2026-12-06, a pedido de Flor: "las fotos tardan mucho en cargar")
+
+Las fotos originales eran PNG sin comprimir, exportadas directo (fotos
+"foto1/foto2" de 1-3.7 MB cada una, 69 MB en total para 61 archivos) — el
+catálogo público (`wellspring.html`) cargaba varias docenas de estas en la
+grilla, de ahí la demora. `scripts/optimize-images.js` (nuevo) convierte
+todo `/images/*.{png,jpg}` a `.webp` (resize a máx. 1200px de ancho —
+cubre de sobra la columna de imagen del modal de producto, `min(1100px,
+95vw)/2`, a 2x retina — + calidad 82, mozjpeg-equivalente vía `sharp`):
+resultado, **69 MB → 2.8 MB** (~96% menos), escribiendo los `.webp` al
+lado de los originales sin tocar nada más. Correrlo de nuevo (sobreescribe)
+cada vez que se agreguen fotos nuevas sin comprimir.
+
+**Dos pasos separados a propósito, por el orden de deploy:**
+1. **Referencias hardcodeadas en `wellspring.html`** (las imágenes de guía
+   de talles del combo `guiaImgMap`, el logo del header, `og:image`/
+   `twitter:image`) — estas viven en el repo, así que se actualizaron a
+   `.webp` en el mismo commit que los archivos nuevos. Sin riesgo: no
+   dependen de nada externo, cambian y se despliegan juntas.
+2. **`001_prendas.foto1`/`foto2` en Supabase** (las fotos de producto
+   reales, una por prenda) — **NO se tocan en este commit**. Si se
+   actualizara la base ahora, el sitio en producción (que todavía corre el
+   `main` viejo, sin los `.webp` deployados) se quedaría pidiendo archivos
+   que no existen hasta que termine el deploy — rompería las fotos del
+   catálogo en vivo. `scripts/update-fotos-webp.js` (nuevo, dry-run por
+   default, `--apply` para escribir) hace ese cambio — **correrlo recién
+   después de confirmar que el deploy con los `.webp` nuevos ya está live**.
+   Hasta que se corra, los PNG viejos siguen en el repo sin tocar (no se
+   borraron) — el sitio sigue funcionando exactamente igual que antes,
+   sólo que ahora conviven con los `.webp` nuevos todavía sin usar.
+3. **Pendiente, recién después del paso 2:** una vez confirmado que las
+   fotos de producto cargan bien desde Supabase con las rutas `.webp`,
+   borrar los PNG/JPG viejos del repo en un commit de limpieza aparte.
+
+También se agregó `decoding="async"` a todos los `<img>` del catálogo
+(grilla, modal de producto, thumbnails, guía de talles) — `loading="lazy"`
+ya estaba en la grilla desde antes, no se tocó.
 
 ---
 
