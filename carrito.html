@@ -520,6 +520,28 @@ function render() {
       </div>
 
       <div class="section-block">
+        <p class="section-block-title">Forma de pago</p>
+        <div class="pago-options">
+          <label class="pago-option${metodo==='transferencia'?' selected':''}" onclick="this.classList.add('selected');this.parentElement.querySelectorAll('.pago-option').forEach(o=>o!==this&&o.classList.remove('selected'));onMetodoPagoChange()">
+            <input type="radio" name="metodo-pago" value="transferencia" ${metodo==='transferencia'?'checked':''}>
+            <div class="pago-option-label">
+              <div class="pago-option-title">🏦 Transferencia bancaria</div>
+              <div class="pago-option-desc"><strong style="color:#2e7d52">Mejor precio</strong> · te enviamos los datos al confirmar.</div>
+            </div>
+          </label>
+          <label class="pago-option${metodo==='nave'?' selected':''}" onclick="this.classList.add('selected');this.parentElement.querySelectorAll('.pago-option').forEach(o=>o!==this&&o.classList.remove('selected'));onMetodoPagoChange()">
+            <input type="radio" name="metodo-pago" value="nave" ${metodo==='nave'?'checked':''}>
+            <div class="pago-option-label">
+              <div class="pago-option-title">
+                💳 Pagar con Tarjeta
+              </div>
+              <div class="pago-option-desc">Débito o crédito en 3 cuotas SIN INTERÉS.</div>
+            </div>
+          </label>
+        </div>
+      </div>
+
+      <div class="section-block">
         <p class="section-block-title">Entrega</p>
         <div class="pago-options">
           <label class="pago-option${metodoEnvio==='retiro'?' selected':''}" onclick="this.classList.add('selected');this.parentElement.querySelectorAll('.pago-option').forEach(o=>o!==this&&o.classList.remove('selected'));onMetodoEnvioChange()">
@@ -552,28 +574,6 @@ function render() {
               <span class="field-hint" id="hint-inp-direccion"></span>
             </div>
           </div>
-        </div>
-      </div>
-
-      <div class="section-block">
-        <p class="section-block-title">Forma de pago</p>
-        <div class="pago-options">
-          <label class="pago-option${metodo==='transferencia'?' selected':''}" onclick="this.classList.add('selected');this.parentElement.querySelectorAll('.pago-option').forEach(o=>o!==this&&o.classList.remove('selected'));onMetodoPagoChange()">
-            <input type="radio" name="metodo-pago" value="transferencia" ${metodo==='transferencia'?'checked':''}>
-            <div class="pago-option-label">
-              <div class="pago-option-title">🏦 Transferencia bancaria</div>
-              <div class="pago-option-desc"><strong style="color:#2e7d52">Mejor precio</strong> · te enviamos los datos al confirmar.</div>
-            </div>
-          </label>
-          <label class="pago-option${metodo==='nave'?' selected':''}" onclick="this.classList.add('selected');this.parentElement.querySelectorAll('.pago-option').forEach(o=>o!==this&&o.classList.remove('selected'));onMetodoPagoChange()">
-            <input type="radio" name="metodo-pago" value="nave" ${metodo==='nave'?'checked':''}>
-            <div class="pago-option-label">
-              <div class="pago-option-title">
-                💳 Pagar con Tarjeta
-              </div>
-              <div class="pago-option-desc">Débito o crédito en 3 cuotas SIN INTERÉS.</div>
-            </div>
-          </label>
         </div>
       </div>
     </div>
