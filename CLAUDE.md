@@ -324,6 +324,24 @@ factura), Catálogo (alta de prendas/talles).
   botón cuando hay algo marcado (`stkUpdateFilterBadges`). `mfCheckAll` es
   el helper genérico de "marcar/desmarcar todos" de la lista, reusable si
   se agrega otro filtro multi-selección más adelante.
+  **Ajuste 2026-12-06 (2):** se agrega un tercer filtro igual, por Prenda
+  (`openStkPrendaFilter`/`window._stkPrendaSel`) — queda junto al buscador
+  de texto (`#stk-q`) que ya existía, no lo reemplaza: se puede escribir Y
+  marcar prendas puntuales a la vez (AND entre los dos).
+
+- **Compras — filtros multi-selección** (2026-12-06, mismo patrón que
+  Stock arriba, reusando `mfCheckAll`/`.mf-list`/`openCenterSheet`): además
+  del buscador de texto (`#co-q`, busca prenda o proveedor), se agregan
+  tres botones de filtro — **N° Compra** (`openCoNumeroFilter`/
+  `window._coNumeroSel`, ordenado por `coNumeroKey` descendente), **Proveedor**
+  (`openCoProveedorFilter`/`window._coProveedorSel`, con un valor
+  "Sin especificar" para las compras sin `proveedor_id`) y **Prenda**
+  (`openCoPrendaFilter`/`window._coPrendaSel`, usa `prenda||sku_original`
+  para que las 5 compras viejas de talles discontinuados también se
+  puedan filtrar). Como `draw()` vive adentro de un closure de
+  `viewCompras` (a diferencia de Stock, que tiene `drawStock()` global),
+  las funciones `coApply*Filter()` lo redibujan vía `window._coRedraw`
+  (se asigna `window._coRedraw=draw` al armar la vista).
 
 - **Vender — arquitectura** (rediseño completo 2026-09-27/28, inspirado en
   Shopify POS; ver "Pendiente" al final de este bloque): dos UI enteramente

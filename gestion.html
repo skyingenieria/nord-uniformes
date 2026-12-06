@@ -1236,6 +1236,7 @@ async function viewStock(v,force){
     // dejar sin tildar nada en el filtro de una columna en Excel/Sheets.
     // Se puede marcar más de un talle/cantidad a la vez (antes era un
     // <select> de una sola opción).
+    window._stkPrendaSel = window._stkPrendaSel||new Set();
     window._stkTalleSel = window._stkTalleSel||new Set();
     window._stkCantSel = window._stkCantSel||new Set();
     window._stkSort = window._stkSort||{field:"nombre",dir:1};
@@ -1245,6 +1246,7 @@ async function viewStock(v,force){
       </div>
       <div class="search"><span class="mag">🔎</span><input id="stk-q" placeholder="Buscar prenda…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(window._stkQ)}"></div>
       <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openStkPrendaFilter()">Prenda<span id="stk-prenda-badge"></span> ▾</button>
         <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openStkTalleFilter()">Talle<span id="stk-talle-badge"></span> ▾</button>
         <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openStkCantFilter()">Cantidad<span id="stk-cant-badge"></span> ▾</button>
       </div>
@@ -1291,9 +1293,25 @@ function stkRowHtml(r){
 // note de un vistazo que la lista está filtrada (igual que el ícono de
 // embudo resaltado de Excel/Sheets en una columna con filtro activo).
 function stkUpdateFilterBadges(){
-  const bt=$("#stk-talle-badge"), bc=$("#stk-cant-badge");
+  const bp=$("#stk-prenda-badge"), bt=$("#stk-talle-badge"), bc=$("#stk-cant-badge");
+  if(bp) bp.textContent = window._stkPrendaSel.size ? ` (${window._stkPrendaSel.size})` : "";
   if(bt) bt.textContent = window._stkTalleSel.size ? ` (${window._stkTalleSel.size})` : "";
   if(bc) bc.textContent = window._stkCantSel.size ? ` (${window._stkCantSel.size})` : "";
+}
+function openStkPrendaFilter(){
+  const prendas=(DATA.catalogo||[]).map(p=>p.nombre).sort((a,b)=>a.localeCompare(b,"es"));
+  const sel=window._stkPrendaSel;
+  openCenterSheet(`<div class="grabber"></div><h3>Filtrar por prenda</h3><p class="sub">Marcá una o varias -- sin nada marcado se muestran todas.</p>
+    <div style="display:flex;gap:8px;margin-bottom:10px">
+      <button type="button" class="btn ghost sm" style="width:auto" onclick="mfCheckAll('stk-prenda-list',true)">Marcar todas</button>
+      <button type="button" class="btn ghost sm" style="width:auto" onclick="mfCheckAll('stk-prenda-list',false)">Ninguna</button>
+    </div>
+    <div class="mf-list" id="stk-prenda-list">${prendas.map(n=>`<label class="mf-item"><input type="checkbox" value="${esc(n)}" ${sel.has(n)?"checked":""}> ${esc(n)}</label>`).join("")}</div>
+    <button type="button" class="btn" style="margin-top:14px" onclick="stkApplyPrendaFilter()">Aplicar filtro</button>`);
+}
+function stkApplyPrendaFilter(){
+  window._stkPrendaSel=new Set([...document.querySelectorAll("#stk-prenda-list input:checked")].map(cb=>cb.value));
+  closeSheet(); stkUpdateFilterBadges(); drawStock();
 }
 function openStkTalleFilter(){
   const talles=[...new Set((DATA.catalogo||[]).flatMap(p=>p.talles.map(t=>t.talle)))]
@@ -1334,9 +1352,10 @@ function drawStock(){
   const inp=$("#stk-q"); if(!inp) return;
   const q=inp.value.trim().toLowerCase(); window._stkQ=inp.value;
   const {field,dir}=window._stkSort;
-  const talleSel=window._stkTalleSel, cantSel=window._stkCantSel;
+  const prendaSel=window._stkPrendaSel, talleSel=window._stkTalleSel, cantSel=window._stkCantSel;
   const list=stkRows()
     .filter(r=>r.nombre.toLowerCase().includes(q))
+    .filter(r=>!prendaSel.size || prendaSel.has(r.nombre))
     .filter(r=>!talleSel.size || talleSel.has(r.talle))
     .filter(r=>!cantSel.size || [...cantSel].some(b=>stkMatchCant(r.stock,b)))
     .sort((a,b)=>{
@@ -2960,6 +2979,11 @@ async function viewCompras(v,force){
     else await Promise.all([getProveedores(), getCatalogo()]);
     window._coQ = window._coQ||"";
     window._coSort = window._coSort||{field:"numero",dir:1};
+    // Mismo criterio multi-selección tipo Excel/Sheets que Stock (Talle/
+    // Cantidad/Prenda) -- vacío = sin filtrar esa columna.
+    window._coNumeroSel = window._coNumeroSel||new Set();
+    window._coProveedorSel = window._coProveedorSel||new Set();
+    window._coPrendaSel = window._coPrendaSel||new Set();
     const list0=DATA.compras||[];
     const totalComprado=list0.reduce((s,co)=>s+(Number(co.cantidad)||0)*(Number(co.costo_unitario)||0),0);
 
@@ -2994,6 +3018,11 @@ async function viewCompras(v,force){
       <div class="section-h">Detalle de compras</div>
       <p style="font-size:12.5px;color:var(--muted);margin-top:-8px">Toda la fila es editable: N° compra, fecha, proveedor, prenda/talle, cantidad y costo son directo (Enter guarda y baja a la fila siguiente).</p>
       <div class="search"><span class="mag">🔎</span><input id="co-q" placeholder="Buscar prenda o proveedor…" value="${esc(window._coQ)}"></div>
+      <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openCoNumeroFilter()">N° Compra<span id="co-numero-badge"></span> ▾</button>
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openCoProveedorFilter()">Proveedor<span id="co-proveedor-badge"></span> ▾</button>
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openCoPrendaFilter()">Prenda<span id="co-prenda-badge"></span> ▾</button>
+      </div>
       <div class="table-wrap"><table class="pr-table static" id="co-table">
         <thead><tr>
           <th data-field="numero">N° Compra</th>
@@ -3013,7 +3042,12 @@ async function viewCompras(v,force){
     const draw=()=>{
       const q=inp.value.trim().toLowerCase(); window._coQ=inp.value;
       const {field,dir}=window._coSort;
-      const list=list0.filter(co=>!q||`${co.prenda||co.sku_original||""} ${co.proveedorNombre||""}`.toLowerCase().includes(q)).sort((a,b)=>{
+      const numeroSel=window._coNumeroSel, provSel=window._coProveedorSel, prendaSel=window._coPrendaSel;
+      const list=list0.filter(co=>!q||`${co.prenda||co.sku_original||""} ${co.proveedorNombre||""}`.toLowerCase().includes(q))
+        .filter(co=>!numeroSel.size || numeroSel.has(co.numero||"—"))
+        .filter(co=>!provSel.size || provSel.has(co.proveedorNombre||"Sin especificar"))
+        .filter(co=>!prendaSel.size || prendaSel.has(co.prenda||co.sku_original||"—"))
+        .sort((a,b)=>{
         if(field==="numero"){
           return (coNumeroKey(a.numero)-coNumeroKey(b.numero))*dir
             || String(a.prenda||a.sku_original||"").localeCompare(String(b.prenda||b.sku_original||""),"es")
@@ -3032,6 +3066,7 @@ async function viewCompras(v,force){
       });
     };
     inp.oninput=draw;
+    window._coRedraw=draw; // para que los filtros multi-selección (fuera de este closure) puedan redibujar
     $("#co-table").querySelectorAll("th[data-field]").forEach(th=>{
       th.onclick=()=>{
         const f=th.dataset.field;
@@ -3039,8 +3074,60 @@ async function viewCompras(v,force){
         draw();
       };
     });
+    coUpdateFilterBadges();
     draw();
   }catch(e){ errBox(v,e); }
+}
+function coUpdateFilterBadges(){
+  const bn=$("#co-numero-badge"), bp=$("#co-proveedor-badge"), bpr=$("#co-prenda-badge");
+  if(bn) bn.textContent = window._coNumeroSel.size ? ` (${window._coNumeroSel.size})` : "";
+  if(bp) bp.textContent = window._coProveedorSel.size ? ` (${window._coProveedorSel.size})` : "";
+  if(bpr) bpr.textContent = window._coPrendaSel.size ? ` (${window._coPrendaSel.size})` : "";
+}
+function openCoNumeroFilter(){
+  const numeros=[...new Set((DATA.compras||[]).map(co=>co.numero||"—"))].sort((a,b)=>coNumeroKey(b)-coNumeroKey(a));
+  const sel=window._coNumeroSel;
+  openCenterSheet(`<div class="grabber"></div><h3>Filtrar por N° de compra</h3><p class="sub">Marcá uno o varios -- sin nada marcado se muestran todas.</p>
+    <div style="display:flex;gap:8px;margin-bottom:10px">
+      <button type="button" class="btn ghost sm" style="width:auto" onclick="mfCheckAll('co-numero-list',true)">Marcar todos</button>
+      <button type="button" class="btn ghost sm" style="width:auto" onclick="mfCheckAll('co-numero-list',false)">Ninguno</button>
+    </div>
+    <div class="mf-list" id="co-numero-list">${numeros.map(n=>`<label class="mf-item"><input type="checkbox" value="${esc(n)}" ${sel.has(n)?"checked":""}> ${esc(n)}</label>`).join("")}</div>
+    <button type="button" class="btn" style="margin-top:14px" onclick="coApplyNumeroFilter()">Aplicar filtro</button>`);
+}
+function coApplyNumeroFilter(){
+  window._coNumeroSel=new Set([...document.querySelectorAll("#co-numero-list input:checked")].map(cb=>cb.value));
+  closeSheet(); coUpdateFilterBadges(); window._coRedraw&&window._coRedraw();
+}
+function openCoProveedorFilter(){
+  const provs=[...new Set((DATA.compras||[]).map(co=>co.proveedorNombre||"Sin especificar"))].sort((a,b)=>a.localeCompare(b,"es"));
+  const sel=window._coProveedorSel;
+  openCenterSheet(`<div class="grabber"></div><h3>Filtrar por proveedor</h3><p class="sub">Marcá uno o varios -- sin nada marcado se muestran todos.</p>
+    <div style="display:flex;gap:8px;margin-bottom:10px">
+      <button type="button" class="btn ghost sm" style="width:auto" onclick="mfCheckAll('co-proveedor-list',true)">Marcar todos</button>
+      <button type="button" class="btn ghost sm" style="width:auto" onclick="mfCheckAll('co-proveedor-list',false)">Ninguno</button>
+    </div>
+    <div class="mf-list" id="co-proveedor-list">${provs.map(n=>`<label class="mf-item"><input type="checkbox" value="${esc(n)}" ${sel.has(n)?"checked":""}> ${esc(n)}</label>`).join("")}</div>
+    <button type="button" class="btn" style="margin-top:14px" onclick="coApplyProveedorFilter()">Aplicar filtro</button>`);
+}
+function coApplyProveedorFilter(){
+  window._coProveedorSel=new Set([...document.querySelectorAll("#co-proveedor-list input:checked")].map(cb=>cb.value));
+  closeSheet(); coUpdateFilterBadges(); window._coRedraw&&window._coRedraw();
+}
+function openCoPrendaFilter(){
+  const prendas=[...new Set((DATA.compras||[]).map(co=>co.prenda||co.sku_original||"—"))].sort((a,b)=>a.localeCompare(b,"es"));
+  const sel=window._coPrendaSel;
+  openCenterSheet(`<div class="grabber"></div><h3>Filtrar por prenda</h3><p class="sub">Marcá una o varias -- sin nada marcado se muestran todas.</p>
+    <div style="display:flex;gap:8px;margin-bottom:10px">
+      <button type="button" class="btn ghost sm" style="width:auto" onclick="mfCheckAll('co-prenda-list',true)">Marcar todas</button>
+      <button type="button" class="btn ghost sm" style="width:auto" onclick="mfCheckAll('co-prenda-list',false)">Ninguna</button>
+    </div>
+    <div class="mf-list" id="co-prenda-list">${prendas.map(n=>`<label class="mf-item"><input type="checkbox" value="${esc(n)}" ${sel.has(n)?"checked":""}> ${esc(n)}</label>`).join("")}</div>
+    <button type="button" class="btn" style="margin-top:14px" onclick="coApplyPrendaFilter()">Aplicar filtro</button>`);
+}
+function coApplyPrendaFilter(){
+  window._coPrendaSel=new Set([...document.querySelectorAll("#co-prenda-list input:checked")].map(cb=>cb.value));
+  closeSheet(); coUpdateFilterBadges(); window._coRedraw&&window._coRedraw();
 }
 async function coChangeEstado(compraId, estado, selectEl){
   try{
