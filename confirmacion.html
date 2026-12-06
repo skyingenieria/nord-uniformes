@@ -101,7 +101,7 @@
   </div>
 
   <h1 id="page-title">¡Muchas gracias por tu compra!</h1>
-  <p class="subtitle" id="page-subtitle">Nos estaremos contactando para coordinar el retiro de tu pedido.</p>
+  <p class="subtitle" id="page-subtitle">Nos estaremos contactando para coordinar tu pedido.</p>
 
   <div class="order-id-box" id="order-id">Pedido #...</div>
 
@@ -154,6 +154,8 @@
 <script>
 const WHATSAPP = "5491122913796";
 const WHATSAPP_COMPROBANTE = "5491135057838";
+// Mismo umbral que ENVIO_GRATIS_DESDE en carrito.html/wellspring.html.
+const ENVIO_GRATIS_DESDE = 130000;
 function fmt(n) { return "$" + Math.round(Number(n)).toLocaleString("es-AR"); }
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 
@@ -174,6 +176,7 @@ if (!data) {
   document.getElementById("page-subtitle").textContent = "No encontramos el detalle de un pedido reciente en este navegador.";
 } else {
   const esNave = data.pago === "nave";
+  const esDomicilio = data.metodoEnvio === "domicilio";
   document.getElementById("order-id").textContent = "Pedido #" + data.idPedido;
 
   // Items (ya vienen con el precio efectivo por línea, con descuento/promo aplicados)
@@ -190,9 +193,15 @@ if (!data) {
   let html = `<div class="sum-row"><span>Subtotal (precio de lista)</span><span>${fmt(data.subtotal)}</span></div>`;
   if (data.descuento > 0)
     html += `<div class="sum-row"><span>Descuento</span><span style="color:#2e7d52">- ${fmt(data.descuento)}</span></div>`;
-  html += `<div class="sum-row"><span>Envío</span><span>Gratis (Retiro)</span></div>`;
+  let envioTxt;
+  if (esDomicilio) envioTxt = (data.subtotal >= ENVIO_GRATIS_DESDE) ? "Sin cargo" : "A coordinar";
+  else envioTxt = "Gratis (Retiro)";
+  html += `<div class="sum-row"><span>Envío</span><span>${envioTxt}</span></div>`;
   html += `<div class="sum-total"><span>Total</span><span>${fmt(data.total)}</span></div>`;
   sumEl.innerHTML = html;
+  if (esDomicilio && data.direccion) {
+    sumEl.innerHTML += `<div class="sum-row" style="margin-top:8px"><span>Dirección</span><span>${esc(data.direccion)}</span></div>`;
+  }
 
   const info = document.getElementById("info-box");
   const datosPago = document.getElementById("datos-pago");
@@ -200,10 +209,15 @@ if (!data) {
 
   if (esNave) {
     // Pago con tarjeta: solo se llega acá después de que Nave confirmó el pago.
+    const entregaMsg = esDomicilio
+      ? "Te contactaremos en breve para coordinar la entrega a tu domicilio."
+      : "Te contactaremos en breve para coordinar el retiro en Barrio Habitat, Pilar.";
     document.getElementById("page-title").textContent = "¡Pago confirmado!";
-    document.getElementById("page-subtitle").textContent = "Nos estaremos contactando para coordinar el retiro de tu pedido.";
+    document.getElementById("page-subtitle").textContent = esDomicilio
+      ? "Nos estaremos contactando para coordinar la entrega de tu pedido."
+      : "Nos estaremos contactando para coordinar el retiro de tu pedido.";
     info.style.display = "block";
-    info.innerHTML = `<strong>✓ Pago recibido:</strong> tu pedido #<strong>${esc(data.idPedido)}</strong> ha sido confirmado. Te contactaremos en breve para coordinar el retiro en Barrio Habitat, Pilar.`;
+    info.innerHTML = `<strong>✓ Pago recibido:</strong> tu pedido #<strong>${esc(data.idPedido)}</strong> ha sido confirmado. ${entregaMsg}`;
     const msg = encodeURIComponent(`Hola! Quiero consultar sobre mi pedido #${data.idPedido}. Gracias`);
     btnWp.href = `https://wa.me/${WHATSAPP}?text=${msg}`;
     btnWp.lastChild.textContent = "Contactar por WhatsApp";

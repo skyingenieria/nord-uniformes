@@ -466,6 +466,56 @@ Gastos andando sin errores.
 
 ---
 
+## Entrega — Retiro / Envío a domicilio (carrito.html)
+
+Agregado 2026-12-06 a pedido de Flor. En el checkout de `carrito.html`,
+entre "Tus datos" y "Forma de pago", hay un selector real (`.pago-option`,
+mismo look que el de forma de pago) con dos opciones de entrega:
+
+- **📍 Retiro por Barrio Habitat** (default): muestra la dirección/horario/
+  link a Maps de siempre, inline en vez de en el accordion de abajo (los
+  dos accordion items viejos "Punto de retiro"/"Envío a domicilio" se
+  sacaron, esa info ahora vive acá; sólo queda "Políticas de cambio" en el
+  accordion).
+- **🛵 Envío a domicilio**: pide la dirección (`#inp-direccion`, obligatoria
+  sólo si está seleccionada esta opción — `validate()`) y muestra una
+  leyenda distinta según si el pedido llega al umbral de envío sin cargo
+  (`ENVIO_GRATIS_DESDE = 130000`, duplicado a propósito en `carrito.html`,
+  `api/orders.js` y `confirmacion.html` — no hay un lugar común donde
+  vivan los tres):
+  - Si **no** califica: "Dejanos tu dirección para que te confirmemos el
+    costo de entrega."
+  - Si **califica** (pedido grande): "🎉 ¡Tu pedido califica para envío sin
+    cargo! Dejanos tus datos para coordinar la entrega."
+  El umbral se evalúa sobre el precio de **lista** del carrito (mismo
+  criterio en los tres lugares — nunca sobre el precio ya con descuento
+  por transferencia, que daría un umbral más difícil de alcanzar que el
+  que el cliente vio en pantalla).
+
+**Qué se guarda:** `metodoEnvio`/`direccion` viajan a `/api/orders`, que
+server-side (nunca confiando en lo que calculó el browser, mismo criterio
+que los precios) recalcula el subtotal de lista para decidir si califica
+envío sin cargo, y guarda:
+- `004_pedidos.envio`: `"Retiro Habitat"` o `"Envío a domicilio"` (mismos
+  dos valores que ya usaba el selector "Método" de `gestion.html` — no
+  hizo falta tocar esa pantalla).
+- `004_pedidos.cargo_envio`: siempre `0` al crear el pedido — el costo del
+  envío NO se cobra en el checkout, se confirma después por WhatsApp.
+- `004_pedidos.notas`: si es domicilio, `"Dirección de entrega: <dirección>.
+  Envío sin cargo (pedido grande) -- coordinar entrega."` o `"...Envío a
+  coordinar -- confirmar costo con el cliente."` según corresponda — es el
+  único lugar donde vive la dirección (no hay columna propia, no se migró
+  el schema para esto); Flor/Fede la ven en la tarjeta "Nota interna" del
+  pedido en `gestion.html`.
+
+También se actualizaron: el mail de notificación de pedido
+(`api/mail/send-order-notification.js`, nueva fila "Dirección de entrega"
+si corresponde) y `confirmacion.html` (el texto "para coordinar el retiro"
+y la fila "Envío: Gratis (Retiro)" eran fijos siempre, ahora dependen de
+`metodoEnvio` guardado en `sessionStorage`).
+
+---
+
 ## Pagos — Nave
 
 Integración con pasarela Nave para tarjeta débito/crédito.  

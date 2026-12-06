@@ -36,8 +36,12 @@ function makeAuth() {
 const CHOMBA_PROMO_NOMBRE = "Chomba Blanca";
 const CHOMBA_PROMO_PCT = 30;
 
+// Mismo umbral que ENVIO_GRATIS_DESDE en carrito.html/wellspring.html -- no
+// hay un lugar común donde vivan los tres, queda duplicado a propósito.
+const ENVIO_GRATIS_DESDE = 130000;
+
 async function postOrderSupabase(req, res) {
-  const { clienteId, items = [], envio = 0, pago = "Transf. Banc." } = req.body;
+  const { clienteId, items = [], pago = "Transf. Banc.", metodoEnvio = "retiro", direccion = "" } = req.body;
   if (!clienteId) return res.status(400).json({ error: "Falta clienteId" });
   if (!items.length) return res.status(400).json({ error: "El pedido no tiene items" });
 
@@ -63,6 +67,13 @@ async function postOrderSupabase(req, res) {
     let chombaDiscountRemaining = nonMediaOther ? 1 : 0;
 
     const filas = [];
+    // Precio de LISTA del pedido, sin promo ni descuento por medio de pago --
+    // es la misma base que usa carrito.html (ENVIO_GRATIS_DESDE/totalLista)
+    // para decidir si califica envío sin cargo. Usar precio_unitario de
+    // "filas" ahí abajo sería distinto para transferencia (ya viene con el
+    // descuento aplicado) y daría un umbral más difícil de alcanzar que el
+    // que el cliente vio en pantalla.
+    let subtotalListaPedido = 0;
     for (const item of items) {
       const prendaId = prendaIdByNombre[item.nombre];
       const talleId = prendaId ? talleIdByProdTalle[`${prendaId}::${String(item.talle)}`] : null;
@@ -71,6 +82,7 @@ async function postOrderSupabase(req, res) {
       const precioLista = Number(pr.precio_lista) || 0;
       const precioBase = isCard ? precioLista : (Number(pr.precio_transferencia) || 0);
       const cantidad = Number(item.qty) || 1;
+      subtotalListaPedido += precioLista * cantidad;
 
       let precioUnit = precioBase, descuentoPct = 0;
       if (item.nombre === CHOMBA_PROMO_NOMBRE && item.promo === true && chombaDiscountRemaining > 0 && precioLista > 0) {
@@ -91,9 +103,23 @@ async function postOrderSupabase(req, res) {
     // "descuento" de cabecera queda siempre en 0: el precio de cada línea ya
     // sale con cualquier descuento aplicado (transferencia y/o la promo), asi
     // que restar algo acá otra vez duplicaría el descuento en total_venta.
+    // El costo de envío NO se cobra en el checkout -- se confirma después por
+    // WhatsApp (ver carrito.html), así que cargo_envio queda en 0 al crear el
+    // pedido; "notas" guarda la dirección para que Flor/Fede la vean en
+    // gestion.html al coordinar la entrega. El subtotal para decidir si
+    // califica "envío sin cargo" se recalcula acá contra lo que ya resolvió
+    // el servidor (filas), nunca contra lo que mande el cliente.
+    const esDomicilio = metodoEnvio === "domicilio";
+    const envioLabel = esDomicilio ? "Envío a domicilio" : "Retiro Habitat";
+    let notas = null;
+    if (esDomicilio && direccion && direccion.trim()) {
+      const envioGratis = subtotalListaPedido >= ENVIO_GRATIS_DESDE;
+      notas = `Dirección de entrega: ${direccion.trim()}. ${envioGratis ? "Envío sin cargo (pedido grande) -- coordinar entrega." : "Envío a coordinar -- confirmar costo con el cliente."}`;
+    }
+
     const { data: pedido, error: ePedido } = await sb.from("004_pedidos").insert({
       colegio: "WS", cliente_id: clienteId, forma_pago: pago,
-      cargo_envio: Number(envio) || 0, descuento: 0, envio: "Retiro Habitat",
+      cargo_envio: 0, descuento: 0, envio: envioLabel, notas,
     }).select().single();
     if (ePedido) throw ePedido;
 
