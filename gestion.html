@@ -258,6 +258,21 @@
   table.pr-table tbody tr:last-child td{border-bottom:none}
   table.pr-table.static tbody tr{cursor:default}
   table.pr-table td select{padding:5px 7px;border:1.5px solid var(--line);border-radius:7px;font-size:12px;background:#fff;cursor:pointer}
+  /* Estado de Compras con color de fondo tipo chip -- rojo sin nada hecho,
+     amarillo en curso, verde entregado -- en vez del <select> blanco de
+     siempre, para verlo de un vistazo igual que el resto de los chips. */
+  table.pr-table td select.co-estado{border:none;font-weight:700}
+  select.co-estado.est-r{background:var(--red-bg);color:var(--red)}
+  select.co-estado.est-a{background:var(--amber-bg);color:var(--amber)}
+  select.co-estado.est-g{background:var(--green-bg);color:var(--green)}
+  /* Filtro multi-selección tipo Excel/Sheets (Stock: Talle/Cantidad) -- lista
+     de checkboxes dentro de un openCenterSheet, en vez de un <select> de una
+     sola opción. */
+  .mf-btn{display:inline-flex;align-items:center;gap:4px}
+  .mf-list{max-height:48vh;overflow:auto;border:1.5px solid var(--line);border-radius:12px;padding:4px 14px}
+  .mf-item{display:flex;align-items:center;gap:10px;padding:9px 0;font-size:14px;border-bottom:1px solid var(--line);cursor:pointer}
+  .mf-item:last-child{border-bottom:none}
+  .mf-item input{width:17px;height:17px;flex-shrink:0;accent-color:var(--dorado)}
   /* Anchos fijos (colgroup) para que los títulos nunca se desfacen de los datos,
      sin importar cuánto texto libre traiga una fila (proveedor/comentario/descripción).
      min-width en px (no sólo %) para que en mobile el navegador no aplaste las
@@ -1212,31 +1227,26 @@ function talleClass(s){ return s<=0?"no": s<=3?"low":"ok"; }
 // umbrales que talleClass: sin/bajo/con stock). Sólo lectura -- para
 // agregar prendas/talles o cambiar precios sigue siendo la pestaña
 // Configuración/Precios, acá es puramente para consultar y exportar.
+const STK_CANT_BUCKETS=[{v:"sin",l:"Sin stock (0)"},{v:"bajo",l:"Stock bajo (1-3)"},{v:"con",l:"Con stock (4+)"}];
 async function viewStock(v,force){
   try{
     if(force||!DATA.catalogo){ loading(v); await getCatalogo(true); }
     window._stkQ = window._stkQ||"";
-    window._stkTalle = window._stkTalle||"";
-    window._stkCant = window._stkCant||"";
+    // Sets de valores marcados -- vacío = "todos" (sin filtrar), igual que
+    // dejar sin tildar nada en el filtro de una columna en Excel/Sheets.
+    // Se puede marcar más de un talle/cantidad a la vez (antes era un
+    // <select> de una sola opción).
+    window._stkTalleSel = window._stkTalleSel||new Set();
+    window._stkCantSel = window._stkCantSel||new Set();
     window._stkSort = window._stkSort||{field:"nombre",dir:1};
-    const talles=[...new Set((DATA.catalogo||[]).flatMap(p=>p.talles.map(t=>t.talle)))]
-      .sort((a,b)=>String(a).localeCompare(String(b),"es",{numeric:true}));
     v.innerHTML = `
       <div class="view-title" style="display:flex;justify-content:space-between;align-items:center;gap:8px">
         <span>Stock</span>${exportBtnHtml("exportStockExcel()")}
       </div>
       <div class="search"><span class="mag">🔎</span><input id="stk-q" placeholder="Buscar prenda…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(window._stkQ)}"></div>
       <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap">
-        <select id="stk-talle" style="flex:1;min-width:130px;padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;font-size:13.5px;background:#fff">
-          <option value="">Todos los talles</option>
-          ${talles.map(t=>`<option value="${esc(t)}" ${window._stkTalle===t?"selected":""}>Talle ${esc(t)}</option>`).join("")}
-        </select>
-        <select id="stk-cant" style="flex:1;min-width:150px;padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;font-size:13.5px;background:#fff">
-          <option value="">Toda cantidad</option>
-          <option value="sin" ${window._stkCant==="sin"?"selected":""}>Sin stock (0)</option>
-          <option value="bajo" ${window._stkCant==="bajo"?"selected":""}>Stock bajo (1-3)</option>
-          <option value="con" ${window._stkCant==="con"?"selected":""}>Con stock (4+)</option>
-        </select>
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openStkTalleFilter()">Talle<span id="stk-talle-badge"></span> ▾</button>
+        <button type="button" class="btn ghost sm mf-btn" style="width:auto" onclick="openStkCantFilter()">Cantidad<span id="stk-cant-badge"></span> ▾</button>
       </div>
       <div class="table-wrap"><table class="pr-table static" id="stk-table">
         <thead><tr>
@@ -1247,10 +1257,8 @@ async function viewStock(v,force){
         </tr></thead>
         <tbody id="stk-tbody"></tbody>
       </table></div>`;
-    const inp=$("#stk-q"), selTalle=$("#stk-talle"), selCant=$("#stk-cant");
+    const inp=$("#stk-q");
     inp.oninput=()=>{ window._stkQ=inp.value; drawStock(); };
-    selTalle.onchange=()=>{ window._stkTalle=selTalle.value; drawStock(); };
-    selCant.onchange=()=>{ window._stkCant=selCant.value; drawStock(); };
     $("#stk-table").querySelectorAll("th[data-field]").forEach(th=>{
       th.onclick=()=>{
         const f=th.dataset.field;
@@ -1258,6 +1266,7 @@ async function viewStock(v,force){
         drawStock();
       };
     });
+    stkUpdateFilterBadges();
     drawStock();
   }catch(e){ errBox(v,e); }
 }
@@ -1271,22 +1280,65 @@ function stkRows(){
 function stkMatchCant(stock, filtro){
   if(filtro==="sin") return stock<=0;
   if(filtro==="bajo") return stock>0 && stock<=3;
-  if(filtro==="con") return stock>3;
-  return true;
+  return stock>3; // "con"
 }
 function stkRowHtml(r){
   const cls=talleClass(r.stock)==='no'?'r':talleClass(r.stock)==='low'?'a':'g';
   return `<tr><td>${esc(r.nombre)}</td><td>T${esc(r.talle)}</td><td>${esc(r.sku)}</td>
     <td><span class="chip ${cls}">${r.stock} u.</span></td></tr>`;
 }
+// Badge "(N)" en los botones de filtro cuando hay algo marcado, para que se
+// note de un vistazo que la lista está filtrada (igual que el ícono de
+// embudo resaltado de Excel/Sheets en una columna con filtro activo).
+function stkUpdateFilterBadges(){
+  const bt=$("#stk-talle-badge"), bc=$("#stk-cant-badge");
+  if(bt) bt.textContent = window._stkTalleSel.size ? ` (${window._stkTalleSel.size})` : "";
+  if(bc) bc.textContent = window._stkCantSel.size ? ` (${window._stkCantSel.size})` : "";
+}
+function openStkTalleFilter(){
+  const talles=[...new Set((DATA.catalogo||[]).flatMap(p=>p.talles.map(t=>t.talle)))]
+    .sort((a,b)=>String(a).localeCompare(String(b),"es",{numeric:true}));
+  const sel=window._stkTalleSel;
+  openCenterSheet(`<div class="grabber"></div><h3>Filtrar por talle</h3><p class="sub">Marcá uno o varios -- sin nada marcado se muestran todos.</p>
+    <div style="display:flex;gap:8px;margin-bottom:10px">
+      <button type="button" class="btn ghost sm" style="width:auto" onclick="mfCheckAll('stk-talle-list',true)">Marcar todos</button>
+      <button type="button" class="btn ghost sm" style="width:auto" onclick="mfCheckAll('stk-talle-list',false)">Ninguno</button>
+    </div>
+    <div class="mf-list" id="stk-talle-list">${talles.map(t=>`<label class="mf-item"><input type="checkbox" value="${esc(t)}" ${sel.has(t)?"checked":""}> Talle ${esc(t)}</label>`).join("")}</div>
+    <button type="button" class="btn" style="margin-top:14px" onclick="stkApplyTalleFilter()">Aplicar filtro</button>`);
+}
+function openStkCantFilter(){
+  const sel=window._stkCantSel;
+  openCenterSheet(`<div class="grabber"></div><h3>Filtrar por cantidad</h3><p class="sub">Marcá uno o varios -- sin nada marcado se muestran todos.</p>
+    <div style="display:flex;gap:8px;margin-bottom:10px">
+      <button type="button" class="btn ghost sm" style="width:auto" onclick="mfCheckAll('stk-cant-list',true)">Marcar todos</button>
+      <button type="button" class="btn ghost sm" style="width:auto" onclick="mfCheckAll('stk-cant-list',false)">Ninguno</button>
+    </div>
+    <div class="mf-list" id="stk-cant-list">${STK_CANT_BUCKETS.map(b=>`<label class="mf-item"><input type="checkbox" value="${b.v}" ${sel.has(b.v)?"checked":""}> ${esc(b.l)}</label>`).join("")}</div>
+    <button type="button" class="btn" style="margin-top:14px" onclick="stkApplyCantFilter()">Aplicar filtro</button>`);
+}
+// Reusable: tilda/destilda todos los checkbox de una lista de filtro.
+function mfCheckAll(listId, checked){
+  const list=$("#"+listId); if(!list) return;
+  list.querySelectorAll('input[type="checkbox"]').forEach(cb=>cb.checked=checked);
+}
+function stkApplyTalleFilter(){
+  window._stkTalleSel=new Set([...document.querySelectorAll("#stk-talle-list input:checked")].map(cb=>cb.value));
+  closeSheet(); stkUpdateFilterBadges(); drawStock();
+}
+function stkApplyCantFilter(){
+  window._stkCantSel=new Set([...document.querySelectorAll("#stk-cant-list input:checked")].map(cb=>cb.value));
+  closeSheet(); stkUpdateFilterBadges(); drawStock();
+}
 function drawStock(){
   const inp=$("#stk-q"); if(!inp) return;
   const q=inp.value.trim().toLowerCase(); window._stkQ=inp.value;
   const {field,dir}=window._stkSort;
+  const talleSel=window._stkTalleSel, cantSel=window._stkCantSel;
   const list=stkRows()
     .filter(r=>r.nombre.toLowerCase().includes(q))
-    .filter(r=>!window._stkTalle || r.talle===window._stkTalle)
-    .filter(r=>stkMatchCant(r.stock, window._stkCant))
+    .filter(r=>!talleSel.size || talleSel.has(r.talle))
+    .filter(r=>!cantSel.size || [...cantSel].some(b=>stkMatchCant(r.stock,b)))
     .sort((a,b)=>{
       const av=a[field], bv=b[field];
       if(typeof av==="string"||typeof bv==="string") return String(av||"").localeCompare(String(bv||""),"es",{numeric:true})*dir;
@@ -2067,7 +2119,12 @@ async function viewPedidos(v,force){
       ${list.length?`<div class="table-wrap"><table class="pr-table"><thead><tr>
           <th>Pedido</th><th>Cliente</th><th>Prendas</th><th>Total</th><th>Estado</th><th>Entrega</th><th>Factura</th>
         </tr></thead><tbody>
-        ${list.map(p=>`<tr onclick='openPedido(${JSON.stringify(p.id)})'>
+        ${list.map(p=>pedRowHtml(p)).join("")}
+        </tbody></table></div>`:'<div class="empty">No hay pedidos acá</div>'}`;
+  }catch(e){ errBox(v,e); }
+}
+function pedRowHtml(p){
+  return `<tr id="ped-row-${p.id}" onclick='openPedido(${JSON.stringify(p.id)})'>
             <td>${esc(p.numero)}${p.notas?' 📝':''}</td>
             <td>${esc(p.clienteNombre)}</td>
             <td>${p.cant}</td>
@@ -2075,9 +2132,21 @@ async function viewPedidos(v,force){
             <td><span class="chip ${Number(p.saldo)>0.5?'r':'g'}">${Number(p.saldo)>0.5?"Debe "+fmt(p.saldo):"Pagado"}</span></td>
             <td><span class="chip ${isEnt(p.estado_envio)?'g':'a'}">${esc(p.estado_envio||"Sin entregar")}</span></td>
             <td>${p.factura ? `<span class="chip g">🧾</span>` : `<span class="chip n">—</span>`}</td>
-          </tr>`).join("")}
-        </tbody></table></div>`:'<div class="empty">No hay pedidos acá</div>'}`;
-  }catch(e){ errBox(v,e); }
+          </tr>`;
+}
+// Redibuja (o saca, si ya no matchea el filtro activo -- ej. se marcó
+// "Entregado" estando en el filtro "A entregar") la fila de un pedido en la
+// lista de atrás, sin tocar DATA.pedidos -- lo llaman savePago/saveEntrega
+// después de mutar el pedido en memoria, para que la lista se vea
+// actualizada sin recargar la página (antes vaciaban DATA.pedidos entero,
+// lo que forzaba un refetch completo recién en la próxima visita a la
+// pestaña, y mientras tanto la fila de atrás quedaba con el dato viejo).
+function pedRedrawRow(p){
+  const row=$("#ped-row-"+p.id); if(!row) return;
+  const f=window._pedFilter||"todos";
+  const matches = f==="todos" || (f==="debe"&&Number(p.saldo)>0.5) || (f==="entregar"&&!isEnt(p.estado_envio));
+  if(!matches){ row.remove(); return; }
+  row.outerHTML=pedRowHtml(p);
 }
 async function openPedido(pedidoId){
   const p=(DATA.pedidos||[]).find(x=>x.id===pedidoId); if(!p) return;
@@ -2199,7 +2268,6 @@ async function oiEditFormaPago(pedidoId){
     if(eP) throw eP;
     p.forma_pago=nuevo;
     oiRecalcTotals();
-    DATA.pedidos=null;
     toast("Forma de pago actualizada"+(updates.length?` — ${updates.length} prenda${updates.length!==1?"s":""} recalculada${updates.length!==1?"s":""}`:""));
     oiRenderPedidoSheet();
   }catch(e){ toast(friendlyError(e),true); btn.disabled=false; btn.textContent="Guardar"; }
@@ -2407,7 +2475,7 @@ function oiRecalcTotals(){
   const monto=window._pedItems.reduce((s,it)=>s+it.cantidad*it.precio_unitario,0);
   p.monto=monto; p.total_venta=monto+(Number(p.cargo_envio)||0)-(Number(p.descuento)||0); p.saldo=p.total_venta-(Number(p.monto_pagado)||0);
   const el=$("#oi-totals"); if(el) el.innerHTML=oiTotalsHtml(p);
-  DATA.pedidos=null; // refrescar cache al volver a la lista
+  pedRedrawRow(p); // refleja el total/saldo nuevo en la lista de atrás sin recargar
 }
 async function oiPersist(idx){
   const it=window._pedItems[idx]; if(!it) return;
@@ -2516,6 +2584,7 @@ async function facturarPedido(pedidoId){
         toast(`⚠ Factura emitida en ARCA (CAE ${cae}) pero no se pudo registrar. NO reintentes — avisale a Fede con este CAE.`, true);
         btn.textContent="⚠ Facturada sin registrar"; // se queda deshabilitado a propósito
         DATA.pedidos=null; DATA.facturas=null; await getPedidos(true);
+        { const pF=(DATA.pedidos||[]).find(x=>x.id===pedidoId); if(pF) pedRedrawRow(pF); }
         return;
       }
     } else {
@@ -2526,6 +2595,7 @@ async function facturarPedido(pedidoId){
     if(window._sheetPedidoId===pedidoId) openPedido(pedidoId);
     // Subir el PDF a Drive en segundo plano (no bloquea la UI recién reabierta).
     const pFresh=(DATA.pedidos||[]).find(x=>x.id===pedidoId);
+    if(pFresh) pedRedrawRow(pFresh);
     if(pFresh && pFresh.factura && !pFresh.factura.drive_link){
       subirFacturaDrive(pFresh.factura, pFresh).then(r=>{
         if(r.ok && window._sheetPedidoId===pedidoId){ const w=$("#fa-drive-wrap"); if(w) w.innerHTML=faDriveHtml(pFresh.factura); }
@@ -2628,7 +2698,7 @@ async function guardarNotaPedido(pedidoId){
     const notas=$("#pd-nota").value;
     const { error } = await getClient().from("004_pedidos").update({ notas }).eq("id", pedidoId);
     if(error) throw error;
-    const p=(DATA.pedidos||[]).find(x=>x.id===pedidoId); if(p) p.notas=notas;
+    const p=(DATA.pedidos||[]).find(x=>x.id===pedidoId); if(p){ p.notas=notas; pedRedrawRow(p); }
     if(window._pedCurrent && window._pedCurrent.id===pedidoId) window._pedCurrent.notas=notas;
     toast("Nota guardada");
   }catch(e){ toast(friendlyError(e),true); }
@@ -2646,9 +2716,11 @@ async function savePago(pedidoId){
     });
     if(error) throw error;
     toast("Pago registrado");
-    DATA.pedidos=null;
     const p=window._pedCurrent;
-    if(p && p.id===pedidoId){ p.monto_pagado=(Number(p.monto_pagado)||0)+monto; p.saldo=Number(p.total_venta)-p.monto_pagado; oiRenderPedidoSheet(); }
+    if(p && p.id===pedidoId){
+      p.monto_pagado=(Number(p.monto_pagado)||0)+monto; p.saldo=Number(p.total_venta)-p.monto_pagado;
+      oiRenderPedidoSheet(); pedRedrawRow(p);
+    }
   }catch(e){ toast(friendlyError(e),true); btn.disabled=false; btn.textContent="Registrar pago"; }
 }
 async function saveEntrega(pedidoId){
@@ -2658,9 +2730,11 @@ async function saveEntrega(pedidoId){
     const { error } = await getClient().from("004_pedidos").update({ estado_envio, envio }).eq("id", pedidoId);
     if(error) throw error;
     toast("Entrega actualizada");
-    DATA.pedidos=null;
     const p=window._pedCurrent;
-    if(p && p.id===pedidoId){ p.estado_envio=estado_envio; p.envio=envio; oiRenderPedidoSheet(); }
+    if(p && p.id===pedidoId){
+      p.estado_envio=estado_envio; p.envio=envio;
+      oiRenderPedidoSheet(); pedRedrawRow(p);
+    }
   }catch(e){ toast(friendlyError(e),true); btn.disabled=false; btn.textContent="Guardar entrega"; }
 }
 
@@ -2865,13 +2939,20 @@ function coRowHtml(co){
     <td><span class="pr-editable" data-id="${co.id}" data-field="cantidad" onclick="coEditCell(this)">${co.cantidad}</span></td>
     <td><span class="pr-editable" data-id="${co.id}" data-field="costo_unitario" onclick="coEditCell(this)">${fmt(co.costo_unitario)}</span></td>
     <td style="font-weight:700" id="co-sub-${co.id}">${fmt(subtotal)}</td>
-    <td><select onchange='coChangeEstado(${JSON.stringify(co.id)}, this.value)'>
+    <td><select class="co-estado ${coEstadoClass(co.estado)}" onchange='coChangeEstado(${JSON.stringify(co.id)}, this.value, this)'>
       <option ${co.estado==="Pedido"?"selected":""}>Pedido</option>
       <option ${co.estado==="Señado"?"selected":""}>Señado</option>
       <option ${co.estado==="Entregado"?"selected":""}>Entregado</option>
       <option ${co.estado==="Falta Bordado"?"selected":""}>Falta Bordado</option>
     </select></td>
   </tr>`;
+}
+// Rojo = todavía sin nada hecho, amarillo = en curso/pendiente de acción,
+// verde = ya está. Mismos colores que los chips (var(--red/amber/green)).
+function coEstadoClass(estado){
+  if(estado==="Entregado") return "est-g";
+  if(estado==="Pedido") return "est-r";
+  return "est-a"; // Señado, Falta Bordado
 }
 async function viewCompras(v,force){
   try{
@@ -2961,11 +3042,12 @@ async function viewCompras(v,force){
     draw();
   }catch(e){ errBox(v,e); }
 }
-async function coChangeEstado(compraId, estado){
+async function coChangeEstado(compraId, estado, selectEl){
   try{
     const { error } = await getClient().from("009_compras").update({ estado }).eq("id", compraId);
     if(error) throw error;
     const co=(DATA.compras||[]).find(x=>x.id===compraId); if(co) co.estado=estado;
+    if(selectEl) selectEl.className=`co-estado ${coEstadoClass(estado)}`;
     toast("Estado actualizado");
   }catch(e){ toast(friendlyError(e),true); }
 }
