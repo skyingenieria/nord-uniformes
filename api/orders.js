@@ -119,7 +119,7 @@ async function postOrderSupabase(req, res) {
 
     const { data: pedido, error: ePedido } = await sb.from("004_pedidos").insert({
       colegio: "WS", cliente_id: clienteId, forma_pago: pago,
-      cargo_envio: 0, descuento: 0, envio: envioLabel, notas,
+      cargo_envio: 0, descuento: 0, envio: envioLabel, notas, canal: "web",
     }).select().single();
     if (ePedido) throw ePedido;
 

@@ -235,7 +235,11 @@ editarla o borrarla — rediseño 2026-09-28, la tabla completa se veía mal en
 pantalla chica), Egresos (alta y edición tipo Excel de pagos/aportes
 extraordinarios de Flor/Fede — tabla `015_egresos`, standalone, no se
 relaciona con nada más), Contabilidad (con botón "Subir a Drive" por
-factura), Catálogo (alta de prendas/talles).
+factura), Catálogo (alta y edición de prendas/talles — nombre, género,
+categorías, descripción, fotos y talles, ver detalle más abajo), Objetivos
+(progreso vs. objetivo mensual de prendas, 2026-12-06), Finanzas (cashflow
+mensual, 2026-12-06), Configuración (menú a Proveedores/Egresos, que ya no
+tienen botón propio, 2026-12-06).
 
 - **Exportar a Excel** (2026-11-10, a pedido de Flor como respaldo "por si
   las dudas"): botón "⬇️ Excel" en el header de las 10 tablas principales
@@ -564,6 +568,98 @@ factura), Catálogo (alta de prendas/talles).
 - **Tráfico del sitio (GA4):** en el Dashboard, botón "Ver tráfico" que
   carga bajo demanda (acción `ga4-metrics` de `api/erp.js`, Supabase Auth) —
   portado desde el panel `/admin` viejo antes de archivarlo.
+  **Ajustes 2026-12-06** (a pedido de Flor, tanda de 9 features): selector
+  de mes (`#ga4-month`, últimos 12 meses + "Últimos 30 días" default) que
+  filtra overview/páginas/canales/día vía `?month=YYYY-MM` en
+  `ga4-metrics` (`monthRange()` en `api/erp.js`); gráfico nuevo "Sesiones
+  por mes" (dimensión `yearMonth`, fijo a los últimos 12 meses completos,
+  no depende del selector) además del de por día, que ahora queda acotado
+  al mes elegido en vez de fijo a 30 días. Bloque de texto fijo explicando
+  qué es el rebote + la página con más rebote entre las más vistas
+  (`bounceRate` sumado al reporte de páginas). Breakdown nuevo "Origen
+  detallado (fuente / medio)" con la dimensión `sessionSourceMedium` (en
+  vez de `sessionDefaultChannelGroup`, que agrupa el QR de los folletos
+  junto con otro tráfico) para poder ver aparte las sesiones con
+  `utm_medium=qr`. Todo esto vive en `loadGA4()`/`getGA4Metrics()` — no
+  son endpoints nuevos (sigue siendo la misma acción `ga4-metrics`), así
+  que no suma al límite de 12 funciones de Vercel Hobby.
+- **Ventas por canal (Web vs. WhatsApp/en persona)** (2026-12-06): tarjeta
+  nueva en el Dashboard, arriba de "Tráfico del sitio" — cuenta cuántos
+  pedidos de `getPedidos()` tienen `canal="web"` (checkout de
+  `carrito.html`, vía `api/orders.js`) contra el resto ("manual", cargado a
+  mano en Ventas — en la práctica WhatsApp o en persona). Depende de la
+  columna `004_pedidos.canal` (ver migración `14_canal_config.sql` abajo);
+  hasta que no se corra esa migración, `p.canal` no existe y todo cae en
+  "manual" por default (`ventaCanalHtml()`), que es un resultado razonable
+  igual (ver la migración para el detalle de por qué el default es
+  correcto también para los pedidos históricos).
+- **Objetivos** (2026-12-06, solapa nueva): progreso del mes contra un
+  objetivo mensual de prendas vendidas, editable desde la propia pestaña
+  (input + "Guardar", persiste en `016_config.objetivo_mensual_prendas` —
+  ver migración abajo). Mientras no haya objetivo cargado (`0`, el
+  default) sólo muestra el input, sin las métricas. Con objetivo cargado:
+  KPIs de vendidas/cumplimiento/ritmo actual/ritmo necesario para el resto
+  del mes, barra de progreso, y tabla de los últimos 6 meses vs el mismo
+  objetivo (no hay un objetivo distinto por mes todavía — si hace falta en
+  el futuro, ahí se vuelve histórico tipo `010_precios`). Usa las mismas
+  `005_ordenes` que el Dashboard (`fetchOrdenesDashboard()`), sin pegarle
+  de nuevo a Supabase.
+- **Finanzas** (2026-12-06, solapa nueva): cashflow mensual — Ventas
+  (`005_ordenes`), Compras (`009_compras`), Gastos (`013_gastos`) e
+  Inversiones (`015_egresos`, convertido a ARS con el dólar blue del día
+  para las filas en USD) mes a mes, con flujo neto operativo
+  (ventas−compras−gastos) y acumulado histórico. KPI "¿Recuperamos la
+  inversión?" compara el acumulado histórico total contra el total
+  aportado en egresos. El acumulado se calcula sobre *todo* el historial
+  disponible aunque la tabla sólo muestre los últimos 12 meses (para que
+  el acumulado mostrado sea el real, no se resetea al recortar la tabla).
+- **Configuración (Ajustes)** (2026-12-06, solapa nueva, a pedido de Flor:
+  "cosas que no se usan tanto como por ejemplo la lista de proveedores, la
+  de egresos también"): menú simple con 2 accesos a Proveedores y Egresos.
+  Esas dos vistas (`viewProveedores`/`viewEgresos`) no cambiaron en nada —
+  sólo se les sacó su botón propio del sidebar/Home y ahora se llega a
+  ellas desde acá (`go('proveedores')`/`go('egresos')` empuja `ajustes` al
+  `navStack`, "volver" funciona solo). No confundir con la solapa
+  "Catálogo" (nombre interno `configuracion`, preexistente) — quedó
+  igual, es una pestaña distinta.
+- **Clientes — resumen y rankings** (2026-12-06, a pedido de Flor):
+  además del conteo que ya tenía el título, 2 tarjetas (total de clientes /
+  con compras registradas) y 2 tablas nuevas arriba del buscador de
+  siempre: **top 10 más fieles** (por cantidad de prendas de `005_ordenes`,
+  con la facturación al lado) y **clientes para reactivar** (los 10 con la
+  compra más vieja según `104_pedidos_con_saldo`, con los días desde esa
+  compra y un botón que abre WhatsApp con un mensaje genérico ya armado —
+  `reactivarCliente()`, reusa `waNumber()`). `clientesStats()` calcula
+  ambos a partir de `getOrdenes()`/`getPedidos()`, ya cacheados por las
+  pestañas Órdenes/Pedidos — no agrega ningún fetch nuevo a Supabase.
+- **Gastos — categorías libres** (2026-12-06, a pedido de Flor: "que se
+  pueda agregar nuevas categorias si quisieramos"): los 3 lugares donde se
+  elegía categoría (alta nueva, edición inline de la tabla, hoja de
+  detalle mobile) eran un `<select>` cerrado a `GASTO_CATEGORIAS` — ahora
+  son `<input list="gasto-cat-dl">` con un `<datalist>` de sugerencias
+  (`gastoCatOptions()`: la lista base + cualquier categoría ya usada en
+  los gastos cargados), así que se puede tipear cualquier cosa nueva sin
+  tocar código — esto es lo que el propio CLAUDE.md ya documentaba como
+  intención original ("texto libre con sugerencias en un datalist, no
+  enum") pero la implementación real seguía siendo un `<select>` cerrado;
+  ahora sí coinciden. Se agregó "Marketing" a `GASTO_CATEGORIAS` (las
+  sugerencias base).
+- **Catálogo (Configuración) como backend completo** (2026-12-06, a
+  pedido de Flor: "que funcione como un backend de lo que esta en
+  supabase y figura en la pagina"): la ficha de una prenda (`openPrenda`)
+  ahora tiene una sección "Editar prenda" (nombre, género, categorías,
+  descripción, foto1, foto2 — `guardarPrenda()`, `update` a
+  `001_prendas`) — antes esos campos sólo se podían cargar una vez, al
+  crear la prenda (`crearPrenda`), sin forma de corregirlos después. El
+  sheet de talle (`openEditarTalle`) ahora permite editar el talle y el
+  SKU (`guardarTalle()`) y **eliminar el talle** (`eliminarTalle()`, con
+  confirmación — si tiene compras/ventas asociadas, Postgres lo rechaza
+  por FK y `friendlyError()` ya traduce ese mensaje). A cambio, **se sacó**
+  de ahí "Registrar compra a proveedor" y el selector de Estado (pedido
+  explícito de Flor: "no hace falta que registrar compra a proveedor, ni
+  estado") — eso vive sólo en la solapa Compras (`addLineaCompra`) desde
+  ahora; la función vieja `registrarCompra()` se borró por completo (no
+  quedaba ningún otro lugar que la llamara).
 
 **Migraciones de Supabase corridas manualmente en el SQL Editor** (no hay
 forma de correr DDL desde una sesión de Claude Code en la nube, ver abajo —
@@ -582,6 +678,16 @@ cotización del dólar blue (2026-06-08 a hoy, vía api.argentinadatos.com).
 Verificado end-to-end (Playwright con cuenta de prueba descartable + cálculo
 independiente contra la API de Supabase): Dashboard, tab Egresos y tab
 Gastos andando sin errores.
+
+`supabase/data/14_canal_config.sql` — **corrida y confirmada** 2026-12-06
+(tanda de 9 features): agrega `004_pedidos.canal` (default `'manual'`),
+recrea `104_pedidos_con_saldo` con `canal` al final del `select`, y crea
+`016_config` (fila única, `objetivo_mensual_prendas`) con su RLS.
+Verificado vía API REST (anon key) que `104_pedidos_con_saldo` ya devuelve
+`canal` en cada fila — la tarjeta "Ventas por canal" del Dashboard y la
+solapa Objetivos ya pueden funcionar de verdad (antes de esto, con la
+migración sin correr, caían a los defaults razonables documentados en sus
+propias secciones más arriba, sin romper nada).
 
 ---
 

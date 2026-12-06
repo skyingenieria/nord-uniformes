@@ -773,29 +773,43 @@ async function postDriveFactura(req, res) {
 // GET ga4-metrics — tráfico del sitio (Google Analytics 4), para /gestion.
 // Ex-/admin y /erp (ambos ya archivados) — mismos reportes que usaban, sólo
 // los que la UI realmente mostraba. Auth: token de Supabase Auth.
+//
+// ?month=YYYY-MM (2026-12-06, a pedido de Flor): si viene, el overview/
+// páginas/canales/diario quedan acotados a ese mes en vez de "últimos 30
+// días" (default sin el parámetro). El reporte "monthly" (sesiones por mes,
+// para el gráfico de tendencia de 12 meses) es independiente del filtro --
+// siempre devuelve los últimos 12 meses completos.
+function monthRange(month) {
+  if (!/^\d{4}-\d{2}$/.test(month || "")) return { startDate: "30daysAgo", endDate: "today" };
+  const [y, m] = month.split("-").map(Number);
+  const last = new Date(y, m, 0).getDate();
+  return { startDate: `${month}-01`, endDate: `${month}-${String(last).padStart(2, "0")}` };
+}
 async function getGA4Metrics(req, res) {
   const token = (req.headers.authorization || "").replace("Bearer ", "").trim();
   const user = await verifySupabaseUser(token);
   if (!user) return res.status(401).json({ error: "No autorizado" });
 
+  const month = (req.query.month || "").trim() || null;
+  const range = monthRange(month);
   const auth = makeGA4Auth();
   const analyticsdata = google.analyticsdata({ version: "v1beta", auth });
   const prop = `properties/${GA4_PROPERTY_ID}`;
 
-  const [overviewRes, pagesRes, dailyRes, channelsRes] = await Promise.all([
+  const [overviewRes, pagesRes, dailyRes, channelsRes, monthlyRes, sourceMediumRes] = await Promise.all([
     analyticsdata.properties.runReport({
       property: prop,
       requestBody: {
-        dateRanges: [{ startDate: "30daysAgo", endDate: "today" }],
+        dateRanges: [range],
         metrics: [{ name: "sessions" }, { name: "activeUsers" }, { name: "screenPageViews" }, { name: "bounceRate" }],
       },
     }),
     analyticsdata.properties.runReport({
       property: prop,
       requestBody: {
-        dateRanges: [{ startDate: "30daysAgo", endDate: "today" }],
+        dateRanges: [range],
         dimensions: [{ name: "pagePath" }],
-        metrics: [{ name: "screenPageViews" }, { name: "activeUsers" }],
+        metrics: [{ name: "screenPageViews" }, { name: "activeUsers" }, { name: "bounceRate" }],
         orderBys: [{ metric: { metricName: "screenPageViews" }, desc: true }],
         limit: 8,
       },
@@ -803,7 +817,7 @@ async function getGA4Metrics(req, res) {
     analyticsdata.properties.runReport({
       property: prop,
       requestBody: {
-        dateRanges: [{ startDate: "29daysAgo", endDate: "today" }],
+        dateRanges: [range],
         dimensions: [{ name: "date" }],
         metrics: [{ name: "sessions" }, { name: "activeUsers" }],
         orderBys: [{ dimension: { dimensionName: "date" } }],
@@ -812,11 +826,36 @@ async function getGA4Metrics(req, res) {
     analyticsdata.properties.runReport({
       property: prop,
       requestBody: {
-        dateRanges: [{ startDate: "30daysAgo", endDate: "today" }],
+        dateRanges: [range],
         dimensions: [{ name: "sessionDefaultChannelGroup" }],
         metrics: [{ name: "sessions" }, { name: "activeUsers" }],
         orderBys: [{ metric: { metricName: "sessions" }, desc: true }],
         limit: 10,
+      },
+    }),
+    // Sesiones por mes (últimos 12 meses completos) -- fijo, no depende del
+    // filtro de mes, es el gráfico de tendencia que pidió Flor en vez del
+    // de por día.
+    analyticsdata.properties.runReport({
+      property: prop,
+      requestBody: {
+        dateRanges: [{ startDate: "365daysAgo", endDate: "today" }],
+        dimensions: [{ name: "yearMonth" }],
+        metrics: [{ name: "sessions" }, { name: "activeUsers" }],
+        orderBys: [{ dimension: { dimensionName: "yearMonth" } }],
+      },
+    }),
+    // Fuente/medio detallado (no el canal agrupado) -- es la única forma de
+    // ver aparte el QR de los folletos (utm_medium=qr), que GA4 agrupa junto
+    // con otro tráfico dentro de "Unassigned"/"Direct" en sessionDefaultChannelGroup.
+    analyticsdata.properties.runReport({
+      property: prop,
+      requestBody: {
+        dateRanges: [range],
+        dimensions: [{ name: "sessionSourceMedium" }],
+        metrics: [{ name: "sessions" }],
+        orderBys: [{ metric: { metricName: "sessions" }, desc: true }],
+        limit: 15,
       },
     }),
   ]);
@@ -828,6 +867,7 @@ async function getGA4Metrics(req, res) {
   };
   const topPages = (pagesRes.data.rows || []).map(r => ({
     path: r.dimensionValues[0].value, pageviews: parseInt(r.metricValues[0].value), users: parseInt(r.metricValues[1].value),
+    bounceRate: parseFloat(r.metricValues[2]?.value || 0),
   }));
   const daily = (dailyRes.data.rows || []).map(r => ({
     date: r.dimensionValues[0].value, sessions: parseInt(r.metricValues[0].value), users: parseInt(r.metricValues[1].value),
@@ -835,9 +875,15 @@ async function getGA4Metrics(req, res) {
   const channels = (channelsRes.data.rows || []).map(r => ({
     channel: r.dimensionValues[0].value, sessions: parseInt(r.metricValues[0].value),
   }));
+  const monthly = (monthlyRes.data.rows || []).map(r => ({
+    yearMonth: r.dimensionValues[0].value, sessions: parseInt(r.metricValues[0].value), users: parseInt(r.metricValues[1].value),
+  }));
+  const sourceMedium = (sourceMediumRes.data.rows || []).map(r => ({
+    sourceMedium: r.dimensionValues[0].value, sessions: parseInt(r.metricValues[0].value),
+  }));
 
   res.setHeader("Cache-Control", "s-maxage=300");
-  res.json({ overview, topPages, daily, channels });
+  res.json({ overview, topPages, daily, channels, monthly, sourceMedium, month });
 }
 
 // ── Router ───────────────────────────────────────────────────────────────────
