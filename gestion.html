@@ -1728,7 +1728,7 @@ function openMultiFilter(selKey, listId, title, options, onApply){
       <button type="button" class="btn ghost sm" style="width:auto" onclick="mfCheckAll('${listId}',false)">Ninguno</button>
     </div>
     <div class="mf-list" id="${listId}">${options.map(o=>`<label class="mf-item"><input type="checkbox" value="${esc(o)}" ${sel.has(o)?"checked":""}> ${esc(o)}</label>`).join("")}</div>
-    <button type="button" class="btn" style="margin-top:14px" onclick="mfApply(${JSON.stringify(selKey)},${JSON.stringify(listId)})">Aplicar filtro</button>`);
+    <button type="button" class="btn" style="margin-top:14px" onclick='mfApply(${JSON.stringify(selKey)},${JSON.stringify(listId)})'>Aplicar filtro</button>`);
   window._mfOnApply=onApply;
 }
 function mfApply(selKey, listId){

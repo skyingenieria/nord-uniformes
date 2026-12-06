@@ -364,6 +364,21 @@ tienen botón propio, 2026-12-06).
   - `mfUpdateBadges(filters)` — toma `[[idPrefix, selKey], ...]` y llena el
     badge "(N)" de cada botón.
 
+  **Fix 2026-12-06** (Flor: "en las ordenes [...] apreto aplicar filtro y
+  no hace nada"): el botón "Aplicar filtro" de `openMultiFilter` tenía el
+  `onclick` entre comillas dobles (`onclick="mfApply(...)"`) mientras que
+  adentro `JSON.stringify(selKey)`/`JSON.stringify(listId)` **también**
+  generan comillas dobles -- el HTML quedaba roto (el atributo se cortaba
+  en el primer `"` de adentro) y el botón no ejecutaba nada al tocarlo, en
+  **todos** los filtros armados con `openMultiFilter` (no sólo Prenda en
+  Órdenes -- Pedidos, Precios, Contabilidad, Gastos, Egresos, Catálogo
+  también lo tenían, sólo que Flor lo notó primero ahí). Se cambió a
+  comillas simples por fuera (`onclick='mfApply(...)'`), mismo criterio
+  que ya se usaba en otros `onclick` del archivo que pasan JSON.stringify
+  (ej. `openEditarTalle`). Verificado con un click real sobre el botón
+  (no llamando a la función desde JS directo, que es lo que había
+  escondido el bug en la verificación anterior del filtro de Prenda).
+
   Stock/Compras **se dejaron como estaban** (ya en producción, sin
   necesidad de tocar código que ya andaba) — por eso conviven dos estilos
   para la misma idea; no es un olvido, está documentado acá para que no
