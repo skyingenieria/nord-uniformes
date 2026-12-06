@@ -779,8 +779,14 @@ async function postDriveFactura(req, res) {
 // días" (default sin el parámetro). El reporte "monthly" (sesiones por mes,
 // para el gráfico de tendencia de 12 meses) es independiente del filtro --
 // siempre devuelve los últimos 12 meses completos.
-function monthRange(month) {
-  if (!/^\d{4}-\d{2}$/.test(month || "")) return { startDate: "30daysAgo", endDate: "today" };
+// ?from=YYYY-MM-DD&to=YYYY-MM-DD (2026-12-06, a pedido de Flor: "una opcion
+// custom con calendario para poner desde hasta"): rango explícito, tiene
+// prioridad sobre "month" si ambos vienen.
+function dateRangeFromQuery(query) {
+  const from = (query.from || "").trim(), to = (query.to || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to)) return { startDate: from, endDate: to };
+  const month = (query.month || "").trim();
+  if (!/^\d{4}-\d{2}$/.test(month)) return { startDate: "30daysAgo", endDate: "today" };
   const [y, m] = month.split("-").map(Number);
   const last = new Date(y, m, 0).getDate();
   return { startDate: `${month}-01`, endDate: `${month}-${String(last).padStart(2, "0")}` };
@@ -791,7 +797,7 @@ async function getGA4Metrics(req, res) {
   if (!user) return res.status(401).json({ error: "No autorizado" });
 
   const month = (req.query.month || "").trim() || null;
-  const range = monthRange(month);
+  const range = dateRangeFromQuery(req.query);
   const auth = makeGA4Auth();
   const analyticsdata = google.analyticsdata({ version: "v1beta", auth });
   const prop = `properties/${GA4_PROPERTY_ID}`;
@@ -883,7 +889,7 @@ async function getGA4Metrics(req, res) {
   }));
 
   res.setHeader("Cache-Control", "s-maxage=300");
-  res.json({ overview, topPages, daily, channels, monthly, sourceMedium, month });
+  res.json({ overview, topPages, daily, channels, monthly, sourceMedium, month, range });
 }
 
 // ── Router ───────────────────────────────────────────────────────────────────

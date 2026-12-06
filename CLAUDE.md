@@ -124,6 +124,8 @@ dobles en SQL crudo (`"002_talles"`) — pero **no** en `supabase-js`
 | 013 | `013_gastos` | *(un Sheet aparte)* | gastos operativos: logística, bolsas/packaging, software, impuestos, etc. `categoria` es texto libre (con sugerencias en un datalist), no enum. Migración corrida, histórico del Excel ya cargado (10 filas, 2026-09-27) |
 | 014 | `014_dolar_blue` | *(no existía)* | cotización diaria del dólar blue (`compra`/`venta`/`promedio` generado), para convertir ventas/ganancia a USD en el Dashboard. Histórico desde 2026-06-08 vía `api.argentinadatos.com` (112 días cargados); `gestion.html` la mantiene al día sola (sin cron) cada vez que se abre el Dashboard |
 | 015 | `015_egresos` | *(un Sheet aparte)* | registro auxiliar de pagos/aportes extraordinarios (plata que pone Flor o Fede) — standalone a propósito, sin FK a ninguna otra tabla ni participación en las vistas 101-104. 8 filas del Excel ya cargadas |
+| 016 | `016_config` | *(no existía)* | **sin uso** desde el 2026-12-06 (ver 017 abajo) — fila única con `objetivo_mensual_prendas`, reemplazada por un objetivo por mes. No se borró, por las dudas |
+| 017 | `017_objetivos_mensuales` | *(no existía)* | objetivo de prendas vendidas por mes (`mes` 'YYYY-MM' + `objetivo_prendas`), tab Objetivos. Precargada jun 2026 - dic 2027 en 0 |
 | — | `codigos_descuento` | Codigos | **eliminada** (no se usa) — pendiente confirmar que el `DROP TABLE` corrió, ver abajo |
 | 101 | `101_stock_actual` | Stock (columna "Stock actual") | `= Σ 009_compras.cantidad − Σ 005_ordenes.cantidad`, por talle. Se recalcula solo, nunca se escribe a mano |
 | 102 | `102_precio_vigente` | — | última fila de `010_precios` con `vigente_desde <= hoy`, por talle |
@@ -550,6 +552,17 @@ tienen botón propio, 2026-12-06).
   desactualizada) y se llama desde los cinco lugares de arriba en vez de
   vaciar `DATA.pedidos` (que de paso descartaba datos buenos sin
   necesidad: el pedido ya estaba al día en memoria).
+  **Ajuste 2026-12-06 (2)** (Flor: "cargué un pago dos veces y quiero
+  eliminarlo pero no puedo"): la tarjeta "Pagos y entrega" sólo mostraba
+  el saldo, nunca el detalle de cada pago de `006_pagos` — no había forma
+  de ver ni borrar uno puntual. `openPedido()` ahora también trae los
+  pagos del pedido (`window._pedPagos`) y `oiPagosListHtml()` los lista
+  arriba del formulario, cada uno con su botón ✕ (`eliminarPago()`, con
+  confirmación, resta el monto de `monto_pagado`/`saldo` en memoria y
+  redibuja sin refetch). Además, a pedido de Flor, el formulario
+  "Registrar pago" **desaparece** cuando el pedido ya está saldado
+  (`saldo<=0.5`, mismo umbral que usa el resto de la app) — en su lugar
+  se ve un "✅ Pedido pagado por completo".
 - **Pendiente (a futuro, sesión aparte):** Flor pidió eventualmente llevar
   más de la arquitectura de `gestion.html` a un estilo más parecido a
   Shopify POS — la Home de mobile, Vender y la edición de pedidos ya se
@@ -583,6 +596,16 @@ tienen botón propio, 2026-12-06).
   `utm_medium=qr`. Todo esto vive en `loadGA4()`/`getGA4Metrics()` — no
   son endpoints nuevos (sigue siendo la misma acción `ga4-metrics`), así
   que no suma al límite de 12 funciones de Vercel Hobby.
+  **Ajuste 2026-12-06 (2)** (a pedido de Flor: "una opción custom con
+  calendario para poner desde hasta"): el `<select>` de mes suma una
+  opción "Personalizado..." (`ga4MonthChanged()`) que muestra dos
+  `<input type="date">` (desde/hasta, `#ga4-from`/`#ga4-to`) — no se
+  dispara solo, hace falta elegir las dos fechas y tocar "Ver tráfico"
+  (`ga4VerTrafico()`, valida que `desde <= hasta`). `getGA4Metrics` acepta
+  `?from=YYYY-MM-DD&to=YYYY-MM-DD` (`dateRangeFromQuery()`, prioridad sobre
+  `month` si vienen los dos) y devuelve el `range` resuelto en la
+  respuesta para que el label de "Sesiones por día" muestre el rango real
+  elegido (mes o personalizado), no sólo cuando es por mes.
 - **Ventas por canal (Web vs. WhatsApp/en persona)** (2026-12-06): tarjeta
   nueva en el Dashboard, arriba de "Tráfico del sitio" — cuenta cuántos
   pedidos de `getPedidos()` tienen `canal="web"` (checkout de
@@ -593,17 +616,22 @@ tienen botón propio, 2026-12-06).
   "manual" por default (`ventaCanalHtml()`), que es un resultado razonable
   igual (ver la migración para el detalle de por qué el default es
   correcto también para los pedidos históricos).
-- **Objetivos** (2026-12-06, solapa nueva): progreso del mes contra un
-  objetivo mensual de prendas vendidas, editable desde la propia pestaña
-  (input + "Guardar", persiste en `016_config.objetivo_mensual_prendas` —
-  ver migración abajo). Mientras no haya objetivo cargado (`0`, el
-  default) sólo muestra el input, sin las métricas. Con objetivo cargado:
-  KPIs de vendidas/cumplimiento/ritmo actual/ritmo necesario para el resto
-  del mes, barra de progreso, y tabla de los últimos 6 meses vs el mismo
-  objetivo (no hay un objetivo distinto por mes todavía — si hace falta en
-  el futuro, ahí se vuelve histórico tipo `010_precios`). Usa las mismas
-  `005_ordenes` que el Dashboard (`fetchOrdenesDashboard()`), sin pegarle
-  de nuevo a Supabase.
+- **Objetivos** (2026-12-06, solapa nueva): progreso del mes contra el
+  objetivo de prendas vendidas de ESE mes. KPIs de vendidas/cumplimiento/
+  ritmo actual/ritmo necesario para el resto del mes + barra de progreso
+  arriba (sólo si el mes en curso ya tiene un objetivo cargado), y abajo
+  una tabla con **un objetivo editable por mes** (`objetivosMesesRange()`,
+  rango fijo junio 2026 a diciembre 2027, 19 filas — pedido explícito de
+  Flor) con columnas Mes/Objetivo (input, se guarda solo con `onchange` vía
+  `guardarObjetivoMes()`)/Vendidas/Cumplido. Usa las mismas `005_ordenes`
+  que el Dashboard (`fetchOrdenesDashboard()`), sin pegarle de nuevo a
+  Supabase.
+  **Ajuste 2026-12-06 (2):** la primera versión usaba un solo objetivo para
+  todos los meses (`016_config.objetivo_mensual_prendas`, migración 14) —
+  Flor pidió poder cargar un objetivo distinto por mes, así que se
+  reemplazó por `017_objetivos_mensuales` (migración 15, una fila por mes).
+  `016_config` queda sin uso (no se borró, por las dudas, pero
+  `gestion.html` ya no lo lee ni lo escribe).
 - **Finanzas** (2026-12-06, solapa nueva): cashflow mensual — Ventas
   (`005_ordenes`), Compras (`009_compras`), Gastos (`013_gastos`) e
   Inversiones (`015_egresos`, convertido a ARS con el dólar blue del día
@@ -615,13 +643,20 @@ tienen botón propio, 2026-12-06).
   el acumulado mostrado sea el real, no se resetea al recortar la tabla).
 - **Configuración (Ajustes)** (2026-12-06, solapa nueva, a pedido de Flor:
   "cosas que no se usan tanto como por ejemplo la lista de proveedores, la
-  de egresos también"): menú simple con 2 accesos a Proveedores y Egresos.
-  Esas dos vistas (`viewProveedores`/`viewEgresos`) no cambiaron en nada —
-  sólo se les sacó su botón propio del sidebar/Home y ahora se llega a
-  ellas desde acá (`go('proveedores')`/`go('egresos')` empuja `ajustes` al
-  `navStack`, "volver" funciona solo). No confundir con la solapa
-  "Catálogo" (nombre interno `configuracion`, preexistente) — quedó
-  igual, es una pestaña distinta.
+  de egresos también"): agrupa Proveedores y Egresos, que ya no tienen
+  botón propio en el sidebar/Home. `viewProveedores`/`viewEgresos` no
+  cambiaron en nada (siguen recibiendo un contenedor y `force` como
+  siempre) — `viewAjustes` las embebe completas, una abajo de la otra, en
+  dos `<div>` propios (`#ajustes-proveedores`/`#ajustes-egresos`) dentro de
+  la misma pantalla. No confundir con la solapa "Catálogo" (nombre interno
+  `configuracion`, preexistente) — quedó igual, es una pestaña distinta.
+  **Ajuste 2026-12-06 (2)** (Flor: "los egresos se veían distinto, tipo
+  tabla, antes — que se vea igual dentro de la pestaña de configuración"):
+  la primera versión era un menú de 2 tarjetas que llevaban a
+  `go('proveedores')`/`go('egresos')` (una pantalla intermedia antes de
+  llegar a la tabla real) — se sacó ese menú y ahora las dos vistas
+  completas se renderizan directo en Configuración, sin un paso intermedio
+  ni cambios de pantalla.
 - **Clientes — resumen y rankings** (2026-12-06, a pedido de Flor):
   además del conteo que ya tenía el título, 2 tarjetas (total de clientes /
   con compras registradas) y 2 tablas nuevas arriba del buscador de
@@ -632,18 +667,27 @@ tienen botón propio, 2026-12-06).
   `reactivarCliente()`, reusa `waNumber()`). `clientesStats()` calcula
   ambos a partir de `getOrdenes()`/`getPedidos()`, ya cacheados por las
   pestañas Órdenes/Pedidos — no agrega ningún fetch nuevo a Supabase.
-- **Gastos — categorías libres** (2026-12-06, a pedido de Flor: "que se
-  pueda agregar nuevas categorias si quisieramos"): los 3 lugares donde se
-  elegía categoría (alta nueva, edición inline de la tabla, hoja de
-  detalle mobile) eran un `<select>` cerrado a `GASTO_CATEGORIAS` — ahora
-  son `<input list="gasto-cat-dl">` con un `<datalist>` de sugerencias
-  (`gastoCatOptions()`: la lista base + cualquier categoría ya usada en
-  los gastos cargados), así que se puede tipear cualquier cosa nueva sin
-  tocar código — esto es lo que el propio CLAUDE.md ya documentaba como
-  intención original ("texto libre con sugerencias en un datalist, no
-  enum") pero la implementación real seguía siendo un `<select>` cerrado;
-  ahora sí coinciden. Se agregó "Marketing" a `GASTO_CATEGORIAS` (las
-  sugerencias base).
+- **Gastos — categorías extensibles** (2026-12-06, a pedido de Flor: "que
+  se pueda agregar nuevas categorias si quisieramos"): los 3 lugares donde
+  se elegía categoría (alta nueva, edición inline de la tabla, hoja de
+  detalle mobile) eran un `<select>` cerrado a `GASTO_CATEGORIAS`. Se
+  agregó "Marketing" a esa lista base.
+  **Primer intento (reemplazado el mismo día):** `<input list="...">` +
+  `<datalist>` de sugerencias — esto es lo que el propio CLAUDE.md ya
+  documentaba como intención original ("texto libre con sugerencias en un
+  datalist, no enum"), pero Flor lo probó y no le gustó: "se ve feo, las
+  categorías se ven raras" (el `<input>` no hereda el estilo de
+  `table.pr-table td select`, que sí tienen las demás celdas tipo
+  `<select>`) y "no veo la opción para agregar una nueva" (nada indicaba
+  que se podía escribir libre).
+  **Solución final:** sigue siendo un `<select>` (mismo look que siempre)
+  con un último `<option>` fijo "+ Agregar categoría nueva…"
+  (`gastoCatSelectOptionsHtml()`); elegirlo pide el nombre con un
+  `prompt()` y lo agrega como opción nueva (`gaCatOnChange()`, reusa una
+  ya existente con el mismo nombre si alguien ya la escribió esta
+  sesión). `gastoCatOptions()` (la lista base + cualquier categoría ya
+  usada en `DATA.gastos`) sigue igual, sólo cambió cómo se ofrece agregar
+  una nueva.
 - **Catálogo (Configuración) como backend completo** (2026-12-06, a
   pedido de Flor: "que funcione como un backend de lo que esta en
   supabase y figura en la pagina"): la ficha de una prenda (`openPrenda`)
