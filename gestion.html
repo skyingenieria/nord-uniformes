@@ -3637,6 +3637,13 @@ async function viewCompras(v,force){
           <th>Estado</th>
         </tr></thead>
         <tbody id="co-tbody"></tbody>
+        <tfoot><tr style="font-weight:800;border-top:2px solid var(--line)">
+          <td colspan="5" id="co-total-label"></td>
+          <td id="co-total-cant"></td>
+          <td></td>
+          <td id="co-total-subtotal"></td>
+          <td></td>
+        </tr></tfoot>
       </table></div>`;
 
     const inp=$("#co-q");
@@ -3660,6 +3667,14 @@ async function viewCompras(v,force){
       });
       window._coList=list;
       $("#co-tbody").innerHTML=list.length?list.map(co=>coRowHtml(co)).join("") : `<tr><td colspan="9"><div class="empty">Sin resultados</div></td></tr>`;
+      // Total de lo filtrado (2026-12-07, a pedido de Flor: "para hacer
+      // cuentas rápidas" al filtrar por prenda/proveedor/N° compra) --
+      // suma cantidad y subtotal de las filas visibles, no de toda la tabla.
+      const totalCant=list.reduce((s,co)=>s+(Number(co.cantidad)||0),0);
+      const totalSubtotal=list.reduce((s,co)=>s+(Number(co.cantidad)||0)*(Number(co.costo_unitario)||0),0);
+      $("#co-total-label").textContent=`Total filtrado (${list.length} línea${list.length!==1?"s":""})`;
+      $("#co-total-cant").textContent=totalCant;
+      $("#co-total-subtotal").textContent=fmt(totalSubtotal);
       $("#co-table").querySelectorAll("th[data-field]").forEach(th=>{
         th.classList.toggle("sorted", th.dataset.field===field);
         th.querySelectorAll(".arrow").forEach(a=>a.remove());
