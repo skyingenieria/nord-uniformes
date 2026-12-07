@@ -267,6 +267,12 @@ tienen botón propio, 2026-12-06).
   curso), verde = Entregado. El color se recalcula también al cambiar el
   valor (`coChangeEstado` recibe el `<select>` y le actualiza la clase),
   no sólo al cargar la fila.
+- **Compras — total de lo filtrado** (2026-12-07, a pedido de Flor: "para
+  hacer cuentas rápidas"): la tabla de detalle tiene un `<tfoot>` con la
+  suma de Cantidad y Subtotal de las filas que están visibles en ese
+  momento (después del buscador y los filtros de N° Compra/Proveedor/
+  Prenda) — no de toda la tabla. Se recalcula en cada `draw()`, igual que
+  el resto del filtrado.
 
 - **Home de mobile + bottom bar** (rediseño 2026-09-28, estilo Shopify POS —
   ver "Vender — arquitectura" abajo para el antecedente): en pantallas
