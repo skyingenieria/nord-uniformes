@@ -913,10 +913,7 @@ borrar de Vercel el día que se confirme que nada la necesita, no es urgente.
 - **Proyecto pausado por inactividad (plan Free):** Supabase pausa el
   proyecto con poca actividad en 7 días seguidos. GitHub Action
   `.github/workflows/keep-supabase-alive.yml` (2026-10-19) le hace un
-  `SELECT` liviano a `001_prendas` (+ botón manual "Run workflow" en la
-  pestaña Actions del repo) para que nunca llegue a ese umbral — usa la
-  misma anon key pública hardcodeada en `wellspring.html`/etc., no hace
-  falta cargar ningún secret.
+  ping diario para que nunca llegue a ese umbral.
   **Incidente 2026-11-16:** el proyecto se pausó igual estando el cron
   activo (corría lunes y jueves, cada 3-4 días, bien dentro de la ventana
   de 7 días). Según la doc oficial de Supabase
@@ -925,11 +922,43 @@ borrar de Vercel el día que se confirme que nada la necesita, no es urgente.
   requests to the database each day over the previous week"* — quiere
   señal **todos los días**, no alcanza con pasar cada pocos días por
   debajo del umbral. Por eso el cron se cambió a diario (`0 12 * * *`,
-  antes `0 12 * * 1,4`). Si Supabase igual se pausa (por ejemplo, si
-  GitHub Actions estuvo caído varios días), se reactiva a mano desde el
-  dashboard de Supabase (botón "Restore" en la página del proyecto — la
-  doc oficial dice que se puede restaurar hasta 1 año después de
-  pausado).
+  antes `0 12 * * 1,4`).
+  **Incidente 2026-12-27 (más serio — 5 días de catálogo público caído sin
+  que nadie lo notara):** el workflow diario corrió bien, sin faltar un
+  solo día, hasta el 26/12 — y el proyecto se pausó igual el 27/12. El
+  ping de ese momento hacía sólo un `SELECT` de lectura por la API REST
+  (anon key) a `001_prendas`. Según reportes de otros usuarios de Supabase
+  (no hay confirmación oficial de Supabase sobre esto), un `SELECT` de
+  lectura a veces no cuenta como "actividad de base de datos" suficiente
+  para el chequeo de pausa — haría falta una escritura real. Se cambió el
+  workflow a:
+  1. Una **escritura real** (upsert de la cotización del dólar blue del
+     día a `014_dolar_blue`, vía `service_role` key para saltar RLS — el
+     anon key no tiene permiso de escritura ahí) en vez de sólo un
+     `SELECT`. De paso mantiene esa tabla al día aunque nadie abra el
+     Dashboard de `gestion.html` por un tiempo (el otro mecanismo que la
+     actualiza, ver abajo en "Google Analytics 4"... en realidad ver la
+     entrada de `014_dolar_blue` en el esquema arriba).
+  2. Un **email de aviso a Flor y Fede** si el job falla (acción
+     `dawidd6/action-send-mail`), para enterarse el mismo día en vez de 5
+     días después como pasó esta vez.
+
+  **Ojo: esto no es una garantía** — no hay ninguna fuente oficial de
+  Supabase que confirme que una escritura evita la pausa con certeza (la
+  única garantía real es pasar a un plan pago, que nunca se pausa por
+  inactividad; Flor/Fede decidieron seguir en el plan Free por ahora y
+  mitigar con esto + el aviso por email). Requiere 3 secrets cargados a
+  mano en GitHub (Settings → Secrets and variables → Actions de este
+  repo, no en Vercel): `SUPABASE_SERVICE_ROLE_KEY`, `SMTP_USER`,
+  `SMTP_PASS` — los valores ya existen en Vercel, sólo hay que copiarlos.
+  Sin esos 3 secrets el workflow falla siempre (y manda el email de
+  aviso por eso, no por una pausa real de Supabase).
+
+  Si Supabase se pausa igual (por ejemplo, si GitHub Actions estuvo caído
+  varios días, o si el workaround de la escritura tampoco alcanza), se
+  reactiva a mano desde el dashboard de Supabase (botón "Restore" en la
+  página del proyecto — la doc oficial dice que se puede restaurar hasta
+  1 año después de pausado).
 
 ### Vercel
 - Deploy automático al pushear/mergear a `main` (ver "Flujo de trabajo

@@ -1,17 +1,32 @@
 name: Keep Supabase alive
 
 # Supabase pausa los proyectos del plan Free con poca actividad en 7 días
-# seguidos -- pero, según la doc oficial (supabase.com/docs/guides/platform/
-# free-project-pausing), lo que cuenta es "a few user requests... each day
-# over the previous week": quiere señal TODOS los días, no alcanza con
-# pasar cada pocos días por debajo del umbral de 7. Con el cron viejo
-# (lunes y jueves, cada 3-4 días) el proyecto se pausó igual el 2026-11-16
-# -- este workflow corre una vez por día para no volver a caer en eso.
+# seguidos. El workflow viejo hacía un SELECT de solo lectura por día y
+# corrió bien sin faltar un solo día... pero el proyecto se pausó igual el
+# 2026-12-27 (5 días de downtime real en el catálogo público hasta que se
+# notó). Según reportes de otros usuarios de Supabase, un SELECT de
+# lectura por API a veces no cuenta como "actividad de base de datos"
+# suficiente para el chequeo de pausa por inactividad -- no hay garantía
+# oficial de que esto lo solucione del todo (la única garantía real es
+# pasar a un plan pago, que nunca se pausa), pero vale la pena probarlo:
 #
-# Usa la misma anon key pública que ya está hardcodeada en wellspring.html/
-# carrito.html/gestion.html (no es secreta, protegida por RLS del lado de
-# Supabase -- ver CLAUDE.md, sección Supabase) y sólo hace un SELECT de 1
-# fila de 001_prendas (catálogo público), no escribe nada.
+# 1) Ahora hace una ESCRITURA real (upsert a 014_dolar_blue con la
+#    cotización del día, vía service_role key para saltar RLS -- el anon
+#    key no tiene permiso de escritura ahí) en vez de sólo leer. De paso
+#    mantiene esa tabla al día aunque nadie abra el Dashboard de
+#    gestion.html por un tiempo (que es el otro mecanismo que la actualiza).
+# 2) Si el job falla, manda un email de aviso a Flor y Fede -- para
+#    enterarse el mismo día en vez de 5 días después, como pasó esta vez.
+#
+# Secrets nuevos que hay que cargar a mano en GitHub (Settings > Secrets
+# and variables > Actions, en este repo) -- los valores ya existen en
+# Vercel, sólo hay que copiarlos:
+#   SUPABASE_SERVICE_ROLE_KEY -- la misma que usa api/_supabase.js
+#   SMTP_USER / SMTP_PASS     -- las mismas que usa
+#                                api/mail/send-order-notification.js
+# Sin estos 3 secrets cargados, este workflow va a fallar (y van a recibir
+# el email de aviso por eso, no por una pausa real -- revisar el motivo en
+# la pestaña Actions antes de asumir que Supabase se pausó).
 
 on:
   schedule:
@@ -22,19 +37,48 @@ jobs:
   ping-supabase:
     runs-on: ubuntu-latest
     steps:
-      - name: Ping Supabase REST API
+      - name: Escribir cotización del dólar blue de hoy (escritura real, no sólo lectura)
         env:
           SUPABASE_URL: https://piaagjddrrcbijienvll.supabase.co
-          SUPABASE_ANON_KEY: sb_publishable_yd1wUT0mgOFUcqzbJl_9Cw_WZ8AX6Vp
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
+          set -e
+          cot=$(curl -sS "https://api.argentinadatos.com/v1/cotizaciones/dolares/blue" | \
+            python3 -c "import json,sys; r=json.load(sys.stdin)[-1]; print(json.dumps({'fecha':r['fecha'],'compra':r['compra'],'venta':r['venta']}))")
+          echo "Cotización a upsertear: $cot"
           http_code=$(curl -sS -o /tmp/resp.json -w "%{http_code}" \
-            "$SUPABASE_URL/rest/v1/001_prendas?select=id&limit=1" \
-            -H "apikey: $SUPABASE_ANON_KEY" \
-            -H "Authorization: Bearer $SUPABASE_ANON_KEY")
+            -X POST "$SUPABASE_URL/rest/v1/014_dolar_blue?on_conflict=fecha" \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Content-Type: application/json" \
+            -H "Prefer: resolution=merge-duplicates" \
+            -d "[$cot]")
           echo "HTTP $http_code"
-          cat /tmp/resp.json
-          echo
+          cat /tmp/resp.json; echo
           if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
-            echo "::error::Supabase respondió $http_code -- revisar si el proyecto está pausado o la anon key cambió"
+            echo "::error::Supabase respondió $http_code -- revisar si el proyecto está pausado, la service role key cambió, o falta cargar el secret"
             exit 1
           fi
+      - name: Avisar por email si falló
+        if: failure()
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          username: ${{ secrets.SMTP_USER }}
+          password: ${{ secrets.SMTP_PASS }}
+          subject: "⚠️ Nord Uniformes: el ping a Supabase falló"
+          to: flor.cordeviola@hotmail.com,alonsofede93@gmail.com
+          from: Nord Uniformes (GitHub Actions)
+          body: |
+            El workflow "Keep Supabase alive" falló en nord-uniformes.
+
+            Puede ser que el proyecto de Supabase se haya pausado, que
+            alguna clave haya cambiado, o que falte cargar un secret en
+            GitHub Actions (SUPABASE_SERVICE_ROLE_KEY, SMTP_USER, SMTP_PASS).
+
+            Revisar el motivo exacto acá:
+            https://github.com/skyingenieria/nord-uniformes/actions/workflows/keep-supabase-alive.yml
+
+            Si el proyecto está pausado, se restaura desde
+            supabase.com/dashboard (botón "Restore" en la página del proyecto).
